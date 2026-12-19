@@ -1,4 +1,5 @@
 import { createDAppKit } from '@mysten/dapp-kit-core';
+import { browserWalletInitializer } from './browserWallet';
 import { SuiGrpcClient } from '@mysten/sui/grpc';
 import { registerSuiSnapWallet, subscribeMetaMaskProvider } from '@kunalabs-io/sui-snap-wallet';
 
@@ -21,7 +22,7 @@ export const MIN_BET = 0.01;
 export const dAppKit = createDAppKit({
   networks: ['testnet'],
   createClient: (network) => new SuiGrpcClient({ network, baseUrl: 'https://fullnode.testnet.sui.io:443' }),
-  enableBurnerWallet: true,
+  walletInitializers: [browserWalletInitializer()],
   slushWalletConfig: { appName: 'Sui Casino (testnet)' },
   storageKey: 'suicasino:wallet',
 });

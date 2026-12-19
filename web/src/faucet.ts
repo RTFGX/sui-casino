@@ -30,15 +30,18 @@ async function solve(c: Challenge, onProgress: (done: number, expected: number) 
 }
 
 export async function requestTestSui(recipient: string, onProgress: (done: number, expected: number) => void) {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const t0 = performance.now();
+  let total = 0;
+  for (let attempt = 0; attempt < 8; attempt++) {
     const r = await fetch(`${FAUCET}/v3/challenge?recipient=${encodeURIComponent(recipient)}`);
     const c: Challenge = await r.json();
     if (!r.ok || c.version !== 1) throw new Error((c as unknown as { error?: string }).error || 'Кран недоступен');
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), Math.max(20, c.windowSeconds - 10) * 1000);
+    const timer = setTimeout(() => ctl.abort(), Math.max(20, c.windowSeconds - 5) * 1000);
     let proof;
     try {
-      proof = await solve(c, onProgress, ctl.signal);
+      proof = await solve(c, (d, e) => { total = d; onProgress(d, e); }, ctl.signal);
+      console.info('faucet pow', total, 'hashes', ((performance.now() - t0) / 1000).toFixed(1), 's');
     } catch (e) {
       if (ctl.signal.aborted) continue; // challenge got stale, take a fresh one
       throw e;
