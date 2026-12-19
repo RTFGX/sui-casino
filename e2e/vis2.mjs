@@ -1,0 +1,33 @@
+import { chromium } from 'playwright-core';
+import { execSync } from 'child_process';
+const [W, H, tag] = [Number(process.argv[2]), Number(process.argv[3]), process.argv[4]];
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--proxy-server=' + process.env.HTTPS_PROXY, '--proxy-bypass-list=localhost;127.0.0.1'] });
+const p = await (await b.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 })).newPage();
+p.on('console', m => { if (m.type() === 'error' && !/slush|metadata|TUNNEL|Failed to load/.test(m.text())) console.log('console:', m.text().slice(0, 300)); });
+p.on('pageerror', e => console.log('pageerror', e.message));
+await p.goto('http://localhost:4173/', { waitUntil: 'networkidle' });
+await p.waitForTimeout(2500);
+await p.screenshot({ path: `/tmp/${tag}-0.png` });
+await p.getByText('Connect Wallet', { exact: true }).first().click();
+await p.getByRole('button', { name: /Кошелёк в браузере/ }).click();
+await p.waitForTimeout(1000);
+const key = await p.evaluate(() => localStorage.getItem('suicasino:browser-wallet-key'));
+const { Ed25519Keypair } = await import('/home/user/sui-casino/deploy/node_modules/@mysten/sui/dist/keypairs/ed25519/index.mjs');
+const a = Ed25519Keypair.fromSecretKey(key).toSuiAddress();
+execSync(`cd /home/user/sui-casino/deploy && NODE_USE_ENV_PROXY=1 node send.mjs ${a} 500000000 2>/dev/null`, { stdio: 'inherit' });
+await p.waitForTimeout(11000);
+let i = 1;
+for (const [g, mid] of [['Монетка', 600], ['Кости', 500], ['Краш', 2200]]) {
+  await p.locator('.game-card', { hasText: g }).click();
+  await p.waitForTimeout(400);
+  await p.getByRole('button', { name: 'Сделать ставку' }).click();
+  await p.waitForSelector('.play:has-text("Смотрим")', { timeout: 60000 }).catch(() => {});
+  await p.waitForTimeout(mid);
+  await p.screenshot({ path: `/tmp/${tag}-${i++}.png` });
+  await p.waitForSelector('.verify', { timeout: 60000 });
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: `/tmp/${tag}-${i++}.png` });
+  console.log(g, await p.locator('.verify').innerText());
+}
+await p.screenshot({ path: `/tmp/${tag}-full.png`, fullPage: true });
+await b.close();

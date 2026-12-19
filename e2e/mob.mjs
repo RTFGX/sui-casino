@@ -1,0 +1,16 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--proxy-server=' + process.env.HTTPS_PROXY, '--proxy-bypass-list=localhost;127.0.0.1'] });
+const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true })).newPage();
+p.on('pageerror', e => console.log('pageerror', e.message));
+await p.goto('http://localhost:4173/', { waitUntil: 'networkidle' });
+await p.getByText('Connect Wallet', { exact: true }).first().click();
+await p.getByRole('button', { name: /Кошелёк в браузере/ }).click();
+await p.waitForTimeout(3000);
+await p.screenshot({ path: '/tmp/m-0.png' });
+await p.locator('.game-card', { hasText: 'Кости' }).click(); await p.waitForTimeout(500);
+await p.screenshot({ path: '/tmp/m-1.png' });
+await p.locator('.game-card', { hasText: 'Краш' }).click(); await p.waitForTimeout(500);
+await p.screenshot({ path: '/tmp/m-2.png' });
+const sw = await p.evaluate(() => document.documentElement.scrollWidth);
+console.log('scrollWidth', sw);
+await b.close();

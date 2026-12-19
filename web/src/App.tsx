@@ -3,47 +3,67 @@ import { useCurrentAccount, useCurrentClient, useDAppKit } from '@mysten/dapp-ki
 import { ConnectButton } from '@mysten/dapp-kit-react/ui';
 import { Transaction, coinWithBalance } from '@mysten/sui/transactions';
 import { bcs } from '@mysten/sui/bcs';
-import { requestTestSui } from './faucet';
-import { CoinStage, CrashStage, DiceStage, type Outcome, type Phase } from './Stage';
 import { EXPLORER, HOUSE, MIN_BET, MIST, PACKAGE } from './config';
+import { requestTestSui } from './faucet';
+import { BetBcs, loadFeed, type FeedItem } from './feed';
+import { CoinStage } from './games/Coin';
+import { DiceStage } from './games/Dice';
+import { CrashStage } from './games/Crash';
+import type { Outcome, Phase } from './games/types';
+import { isMuted, setMuted, sfx } from './sound';
+import { confetti } from './fx';
 
 type Game = 'coin' | 'dice' | 'crash';
+const GAMES: { id: Game; name: string; tag: string }[] = [
+  { id: 'coin', name: 'Монетка', tag: 'x1.96 · шанс 50%' },
+  { id: 'dice', name: 'Кости', tag: 'до x98' },
+  { id: 'crash', name: 'Краш', tag: 'до x100' },
+];
 
 const HouseBcs = bcs.struct('House', {
-  id: bcs.Address,
-  bank: bcs.u64(),
-  max_bet: bcs.u64(),
-  paused: bcs.bool(),
-  bets: bcs.u64(),
-  wagered: bcs.u64(),
-  paid_out: bcs.u64(),
-});
-
-const BetBcs = bcs.struct('BetSettled', {
-  game: bcs.u8(),
-  player: bcs.Address,
-  bet: bcs.u64(),
-  choice: bcs.u64(),
-  result: bcs.u64(),
-  won: bcs.bool(),
-  payout: bcs.u64(),
+  id: bcs.Address, bank: bcs.u64(), max_bet: bcs.u64(), paused: bcs.bool(), bets: bcs.u64(), wagered: bcs.u64(), paid_out: bcs.u64(),
 });
 
 type HouseState = { bank: number; maxBet: number; paused: boolean; bets: number; wagered: number; paid: number };
 type Bet = { game: number; bet: number; choice: number; result: number; won: boolean; payout: number; digest: string };
 
 const sui = (mist: number) => mist / MIST;
-const fmt = (v: number, d = 3) => v.toLocaleString('ru-RU', { maximumFractionDigits: d });
-const GAMES: { id: Game; name: string }[] = [
-  { id: 'coin', name: 'Монетка' },
-  { id: 'dice', name: 'Кости' },
-  { id: 'crash', name: 'Краш' },
-];
+const fmt = (v: number, d = 3) => v.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const resultText = (b: { game: number; result: number }) =>
+  b.game === 0 ? (b.result === 0 ? 'Орёл' : 'Решка') : b.game === 1 ? String(b.result) : `${(b.result / 100).toFixed(2)}×`;
+const multText = (b: { bet: number; payout: number; won: boolean }) => (b.won ? `${(b.payout / b.bet).toFixed(2)}×` : '0.00×');
 
-function describe(b: Bet) {
-  if (b.game === 0) return { pick: b.choice === 0 ? 'Орёл' : 'Решка', res: b.result === 0 ? 'Орёл' : 'Решка' };
-  if (b.game === 1) return { pick: `≤ ${b.choice}`, res: String(b.result) };
-  return { pick: `${(b.choice / 100).toFixed(2)}×`, res: `${(b.result / 100).toFixed(2)}×` };
+function GameArt({ id }: { id: Game }) {
+  if (id === 'coin')
+    return (
+      <svg viewBox="0 0 120 80" aria-hidden="true">
+        <defs><radialGradient id="ac" cx="35%" cy="30%" r="80%"><stop offset="0" stopColor="#FFF1C1" /><stop offset=".5" stopColor="#F5C451" /><stop offset="1" stopColor="#9C6508" /></radialGradient></defs>
+        <ellipse cx="60" cy="72" rx="26" ry="4" fill="#000" opacity=".35" />
+        <circle cx="60" cy="38" r="28" fill="url(#ac)" stroke="#FFE7A0" strokeWidth="3" />
+        <text x="60" y="49" textAnchor="middle" fontSize="30" fontWeight="800" fill="#7A4E05" fontFamily="Manrope, sans-serif">1</text>
+      </svg>
+    );
+  if (id === 'dice')
+    return (
+      <svg viewBox="0 0 120 80" aria-hidden="true">
+        <rect x="14" y="44" width="92" height="10" rx="5" fill="#EF4444" />
+        <rect x="14" y="44" width="50" height="10" rx="5" fill="#22C55E" />
+        <rect x="46" y="12" width="36" height="22" rx="6" fill="#fff" />
+        <text x="64" y="28" textAnchor="middle" fontSize="14" fontWeight="800" fill="#0B1220" fontFamily="Manrope, sans-serif">42</text>
+        <circle cx="64" cy="49" r="8" fill="#fff" stroke="#3B82F6" strokeWidth="3" />
+      </svg>
+    );
+  return (
+    <svg viewBox="0 0 120 80" aria-hidden="true">
+      <path d="M10 70 C 50 68, 80 55, 100 22" fill="none" stroke="#3B82F6" strokeWidth="4" strokeLinecap="round" />
+      <g transform="translate(100 22) rotate(-58) scale(1.3)">
+        <path d="M14 0C9-5 2-6-8-5l-3 5 3 5C2 6 9 5 14 0z" fill="#E5E7EB" />
+        <path d="M-11-3l-8 3 8 3z" fill="#F97316" />
+        <circle cx="4" cy="0" r="2.4" fill="#93C5FD" />
+      </g>
+    </svg>
+  );
 }
 
 export default function App() {
@@ -53,75 +73,86 @@ export default function App() {
 
   const [house, setHouse] = useState<HouseState | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
-  const [game, setGame] = useState<Game>('coin');
+  const [game, setGame] = useState<Game>(() => {
+    const h = location.hash.slice(1);
+    return h === 'dice' || h === 'crash' ? h : 'coin';
+  });
   const [amount, setAmount] = useState('0.1');
   const [side, setSide] = useState(0);
   const [target, setTarget] = useState(49);
   const [crashX, setCrashX] = useState('2.00');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [last, setLast] = useState<Bet | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
   const [pending, setPending] = useState<Bet | null>(null);
-  const outcome: Outcome = pending ?? last;
-  const onDone = useCallback(() => {
-    setPending((b) => {
-      if (b) { setLast(b); setHistory((h) => [b, ...h].slice(0, 20)); }
-      return null;
-    });
-    setPhase('idle');
-  }, []);
+  const [last, setLast] = useState<Bet | null>(null);
   const [history, setHistory] = useState<Bet[]>([]);
+  const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [feedTab, setFeedTab] = useState<'all' | 'mine'>('all');
+  const [muted, setMutedState] = useState(isMuted());
+  const [winPop, setWinPop] = useState<{ amount: number; mult: string; key: number } | null>(null);
   const [faucet, setFaucet] = useState<{ state: 'idle' | 'work' | 'ok' | 'err'; pct?: number; msg?: string }>({ state: 'idle' });
 
-  async function getSui() {
-    if (!account) return;
-    setFaucet({ state: 'work', pct: 0 });
-    try {
-      const r = await requestTestSui(account.address, (d, exp) => setFaucet({ state: 'work', pct: Math.min(99, Math.round((100 * d) / exp)) }));
-      setFaucet({ state: 'ok', msg: `Пришло ${r.amount / MIST} SUI` });
-      setTimeout(() => loadBalance().catch(() => {}), 1500);
-    } catch (e) {
-      setFaucet({ state: 'err', msg: e instanceof Error ? e.message : String(e) });
-    }
-  }
+  const outcome: Outcome = pending ?? last;
 
   const loadHouse = useCallback(async () => {
     const { object } = await client.core.getObject({ objectId: HOUSE, include: { content: true } });
     const h = HouseBcs.parse(object.content!);
-    setHouse({
-      bank: Number(h.bank), maxBet: Number(h.max_bet), paused: h.paused,
-      bets: Number(h.bets), wagered: Number(h.wagered), paid: Number(h.paid_out),
-    });
+    setHouse({ bank: Number(h.bank), maxBet: Number(h.max_bet), paused: h.paused, bets: Number(h.bets), wagered: Number(h.wagered), paid: Number(h.paid_out) });
   }, [client]);
-
   const loadBalance = useCallback(async () => {
     if (!account) return setBalance(null);
     const { balance } = await client.core.getBalance({ owner: account.address });
     setBalance(Number(balance.balance));
   }, [client, account]);
+  const refreshFeed = useCallback(() => { loadFeed(client).then(setFeed).catch(() => {}); }, [client]);
 
   useEffect(() => { loadHouse().catch(() => {}); const t = setInterval(() => loadHouse().catch(() => {}), 15000); return () => clearInterval(t); }, [loadHouse]);
   useEffect(() => { loadBalance().catch(() => {}); const t = setInterval(() => loadBalance().catch(() => {}), 10000); return () => clearInterval(t); }, [loadBalance]);
+  useEffect(() => { refreshFeed(); const t = setInterval(refreshFeed, 8000); return () => clearInterval(t); }, [refreshFeed]);
+
+  const pickGame = (g: Game) => {
+    if (phase !== 'idle') return;
+    sfx.click(); setGame(g); setLast(null); setError('');
+    location.hash = g;
+  };
+
+  const onDone = useCallback(() => {
+    setPending((b) => {
+      if (b) {
+        setLast(b);
+        setHistory((h) => [b, ...h].slice(0, 30));
+        if (b.won) {
+          const mult = b.payout / b.bet;
+          (mult >= 3 ? sfx.bigWin : sfx.win)();
+          confetti(0.5, 0.35, mult >= 3 ? 220 : 120);
+          setWinPop({ amount: b.payout, mult: `${mult.toFixed(2)}×`, key: Date.now() });
+        } else if (b.game !== 2) sfx.lose();
+      }
+      return null;
+    });
+    setPhase('idle');
+    refreshFeed();
+  }, [refreshFeed]);
+
+  useEffect(() => { if (!winPop) return; const t = setTimeout(() => setWinPop(null), 2200); return () => clearTimeout(t); }, [winPop]);
 
   const crashTarget = Math.round(parseFloat(crashX.replace(',', '.')) * 100) || 0;
   const multiplier = game === 'coin' ? 1.96 : game === 'dice' ? 98 / target : crashTarget / 100;
   const chance = game === 'coin' ? 50 : game === 'dice' ? target : crashTarget ? 98 / (crashTarget / 100) : 0;
-
   const maxBet = useMemo(() => {
     if (!house || multiplier <= 1) return 0;
-    const byRisk = Math.floor(house.bank / 20 / (multiplier - 1));
-    return Math.min(house.maxBet, byRisk);
+    return Math.min(house.maxBet, Math.floor(house.bank / 20 / (multiplier - 1)));
   }, [house, multiplier]);
-
   const amountNum = parseFloat(amount.replace(',', '.')) || 0;
-  const valid =
-    amountNum >= MIN_BET && amountNum * MIST <= maxBet &&
-    (game !== 'crash' || (crashTarget >= 101 && crashTarget <= 10000));
+  const crashOk = game !== 'crash' || (crashTarget >= 101 && crashTarget <= 10000);
+  const valid = amountNum >= MIN_BET && amountNum * MIST <= maxBet && crashOk;
+
+  const setAmt = (v: number) => { sfx.click(); setAmount(String(Math.max(MIN_BET, Math.floor(v * 1000) / 1000))); };
 
   async function play() {
-    if (!account) return;
-    setError(''); setBusy(true); setLast(null); setPhase('wait');
+    if (!account || !valid) return;
+    setError(''); setBusy(true); setLast(null); setPhase('wait'); sfx.bet();
     try {
       const tx = new Transaction();
       const coin = coinWithBalance({ balance: BigInt(Math.round(amountNum * MIST)) });
@@ -129,187 +160,217 @@ export default function App() {
       if (game === 'coin') tx.moveCall({ target: `${PACKAGE}::casino::coin_flip`, arguments: [...args, tx.pure.u8(side)] });
       if (game === 'dice') tx.moveCall({ target: `${PACKAGE}::casino::dice`, arguments: [...args, tx.pure.u8(target)] });
       if (game === 'crash') tx.moveCall({ target: `${PACKAGE}::casino::crash`, arguments: [...args, tx.pure.u64(crashTarget)] });
-
       const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
       if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
       const digest = res.Transaction.digest;
       const full = await client.core.waitForTransaction({ digest, include: { events: true } });
       const ev = (full.Transaction?.events || []).find((e) => e.eventType.endsWith('::casino::BetSettled'));
-      if (ev) {
-        const p = BetBcs.parse(ev.bcs);
-        const b: Bet = {
-          game: p.game, bet: Number(p.bet), choice: Number(p.choice), result: Number(p.result),
-          won: p.won, payout: Number(p.payout), digest,
-        };
-        setPending(b);
-        setPhase('reveal');
-      } else setPhase('idle');
+      if (!ev) throw new Error('Нет результата в транзакции');
+      const p = BetBcs.parse(ev.bcs);
+      setPending({ game: p.game, bet: Number(p.bet), choice: Number(p.choice), result: Number(p.result), won: p.won, payout: Number(p.payout), digest });
+      setPhase('reveal');
       loadHouse(); loadBalance();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
       setPhase('idle');
-      setError(/reject|cancel/i.test(msg) ? 'Подпись отменена.' : /insufficient|balance/i.test(msg) ? 'Недостаточно SUI на кошельке. Пополните его на faucet.' : msg);
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(/reject|cancel/i.test(msg) ? 'Подпись отменена.' : /insufficient|balance/i.test(msg) ? 'Недостаточно SUI. Нажмите «Получить SUI» вверху.' : msg);
     } finally {
       setBusy(false);
     }
   }
 
-  const faucetUrl = `https://faucet.sui.io/?network=testnet${account ? `&address=${account.address}` : ''}`;
+  async function getSui() {
+    if (!account || faucet.state === 'work') return;
+    sfx.click();
+    setFaucet({ state: 'work', pct: 0 });
+    try {
+      const r = await requestTestSui(account.address, (d, exp) => setFaucet({ state: 'work', pct: Math.min(99, Math.round((100 * d) / exp)) }));
+      setFaucet({ state: 'ok', msg: `+${r.amount / MIST} SUI` });
+      sfx.win();
+      setTimeout(() => loadBalance().catch(() => {}), 1500);
+      setTimeout(() => setFaucet({ state: 'idle' }), 4000);
+    } catch (e) {
+      setFaucet({ state: 'err', msg: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  const recentRolls = history.filter((b) => b.game === 1).map((b) => ({ v: b.result, won: b.won }));
+  const feedRows = (feedTab === 'mine' ? feed.filter((f) => f.player === account?.address) : feed).slice(0, 15);
+  const canPlay = !!account && valid && !busy && phase === 'idle' && !house?.paused;
+  const idle = phase === 'idle';
 
   return (
-    <div className="page">
+    <div className="app">
       <header className="top">
         <div className="brand">
-          <span className="logo">Sui Casino</span>
-          <span className="tag">testnet</span>
+          <span className="mark">S</span>
+          <span className="name">Sui<b>Casino</b></span>
+          <span className="net">testnet</span>
         </div>
-        <ConnectButton />
-      </header>
-
-      <main className="wrap">
-        <section className="stats">
-          <div><span>Банк казино</span><b>{house ? fmt(sui(house.bank), 2) : '…'} SUI</b></div>
-          <div><span>Ставок</span><b>{house ? fmt(house.bets, 0) : '…'}</b></div>
-          <div><span>Ваш баланс</span><b>{balance === null ? '—' : `${fmt(sui(balance))} SUI`}</b></div>
-        </section>
-
-        {account && (
-          <section className="acct">
-            <span>Кошелёк <code data-addr={account.address}>{account.address.slice(0, 8)}…{account.address.slice(-6)}</code></span>
-            {faucet.state === 'work' ? (
-              <span>Кран считает задачу… {faucet.pct}%</span>
-            ) : (
-              <button className="linkbtn" onClick={getSui}>Получить 1 тестовый SUI</button>
-            )}
-            {faucet.msg && <span className={faucet.state === 'ok' ? 'pos' : 'neg'}>{faucet.msg}</span>}
-          </section>
-        )}
-
-        <section className="card">
-          <nav className="tabs" role="tablist">
-            {GAMES.map((g) => (
-              <button key={g.id} role="tab" aria-selected={game === g.id} className={game === g.id ? 'on' : ''}
-                disabled={phase !== 'idle'} onClick={() => { setGame(g.id); setLast(null); setError(''); }}>
-                {g.name}
+        <div className="top-right">
+          {account && (
+            <div className="wallet-pill">
+              <span className="bal">{balance === null ? '—' : fmt(sui(balance), 3)}</span>
+              <span className="cur">SUI</span>
+              <button className="get" onClick={getSui} disabled={faucet.state === 'work'} title="Бесплатные тестовые SUI">
+                {faucet.state === 'work' ? `${faucet.pct}%` : faucet.state === 'ok' ? faucet.msg : <><span className="long">Получить SUI</span><span className="shortl">+ SUI</span></>}
               </button>
-            ))}
-          </nav>
+            </div>
+          )}
+          <button className="icon-btn" aria-label={muted ? 'Включить звук' : 'Выключить звук'} onClick={() => { setMuted(!muted); setMutedState(!muted); }}>
+            {muted ? (
+              <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M17 9l4 6M21 9l-4 6" /></svg>
+            ) : (
+              <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12" /></svg>
+            )}
+          </button>
+          <ConnectButton />
+        </div>
+      </header>
+      {faucet.state === 'err' && <div className="banner err">Кран: {faucet.msg}. <button onClick={getSui}>Ещё раз</button></div>}
+      {faucet.state === 'work' && <div className="banner">Получаем тестовые SUI: браузер решает задачу крана, обычно 20–60 секунд. Можно играть дальше.</div>}
 
-          {game === 'coin' && <CoinStage phase={phase} outcome={outcome} side={side} onDone={onDone} />}
-          {game === 'dice' && <DiceStage phase={phase} outcome={outcome} target={target} onDone={onDone} />}
-          {game === 'crash' && <CrashStage phase={phase} outcome={outcome} target={crashTarget >= 101 ? crashTarget : 200} onDone={onDone} />}
+      <main className="layout">
+        <nav className="lobby" aria-label="Игры">
+          {GAMES.map((g) => (
+            <button key={g.id} className={`game-card ${game === g.id ? 'on' : ''}`} onClick={() => pickGame(g.id)} disabled={!idle && game !== g.id}>
+              <GameArt id={g.id} />
+              <span className="gc-name">{g.name}</span>
+              <span className="gc-tag">{g.tag}</span>
+            </button>
+          ))}
+        </nav>
 
-          <div className="game">
-            {game === 'coin' && (
-              <div className="field">
-                <label>Ваш выбор</label>
-                <div className="seg">
-                  {['Орёл', 'Решка'].map((n, i) => (
-                    <button key={n} className={side === i ? 'on' : ''} onClick={() => setSide(i)}>{n}</button>
-                  ))}
-                </div>
+        <section className="table">
+          <div className="stage-wrap">
+            {game === 'coin' && <CoinStage phase={phase} outcome={outcome} side={side} onDone={onDone} />}
+            {game === 'dice' && <DiceStage phase={phase} outcome={outcome} target={target} setTarget={setTarget} recent={recentRolls} onDone={onDone} />}
+            {game === 'crash' && <CrashStage phase={phase} outcome={outcome} target={crashOk && crashTarget ? crashTarget : 200} onDone={onDone} />}
+            {winPop && (
+              <div className="win-pop" key={winPop.key}>
+                <span className="wp-mult">{winPop.mult}</span>
+                <span className="wp-amt">+{fmt(sui(winPop.amount), 4)} SUI</span>
               </div>
             )}
+            {last && idle && (
+              <a className={`verify ${last.won ? 'win' : 'lose'}`} href={`${EXPLORER}/tx/${last.digest}`} target="_blank" rel="noreferrer">
+                {last.won ? `Выигрыш +${fmt(sui(last.payout), 4)} SUI` : `Проигрыш −${fmt(sui(last.bet), 4)} SUI`} · проверить ↗
+              </a>
+            )}
+          </div>
 
-            {game === 'dice' && (
+          <div className="controls">
+            <div className="field">
+              <div className="field-head"><label htmlFor="amt">Ставка</label><span>макс. {fmt(sui(maxBet), 3)} SUI</span></div>
+              <div className="amount">
+                <input id="amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={!idle} />
+                <span className="suffix">SUI</span>
+                <button onClick={() => setAmt(amountNum / 2)} disabled={!idle}>½</button>
+                <button onClick={() => setAmt(amountNum * 2)} disabled={!idle}>2×</button>
+                <button onClick={() => setAmt(sui(maxBet))} disabled={!idle}>Макс</button>
+              </div>
+            </div>
+
+            {game === 'coin' && (
               <div className="field">
-                <label htmlFor="target">Выпадет число от 1 до 100. Выигрыш, если оно не больше <b>{target}</b></label>
-                <input id="target" type="range" min={1} max={95} value={target} onChange={(e) => setTarget(Number(e.target.value))} />
+                <div className="field-head"><label>Сторона</label></div>
+                <div className="sides">
+                  {['Орёл', 'Решка'].map((n, i) => (
+                    <button key={n} className={side === i ? 'on' : ''} disabled={!idle} onClick={() => { sfx.click(); setSide(i); }}>
+                      <span className={`dot ${i ? 't' : 'h'}`} />{n}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
             {game === 'crash' && (
               <div className="field">
-                <label htmlFor="cx">Множитель, на котором вы забираете выигрыш (1.01–100)</label>
-                <input id="cx" inputMode="decimal" value={crashX} onChange={(e) => setCrashX(e.target.value)} />
+                <div className="field-head"><label htmlFor="cx">Забрать на</label><span>1.01× – 100×</span></div>
+                <div className="amount">
+                  <input id="cx" inputMode="decimal" value={crashX} onChange={(e) => setCrashX(e.target.value)} disabled={!idle} />
+                  <span className="suffix">×</span>
+                </div>
                 <div className="chips">
-                  {['1.5', '2', '3', '5', '10'].map((v) => (
-                    <button key={v} onClick={() => setCrashX(Number(v).toFixed(2))}>{v}×</button>
+                  {[1.5, 2, 3, 5, 10].map((v) => (
+                    <button key={v} disabled={!idle} onClick={() => { sfx.click(); setCrashX(v.toFixed(2)); }}>{v}×</button>
                   ))}
                 </div>
               </div>
             )}
 
-            <div className="field">
-              <label htmlFor="amt">Ставка, SUI</label>
-              <input id="amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-              <div className="chips">
-                {['0.05', '0.1', '0.25'].map((v) => <button key={v} onClick={() => setAmount(v)}>{v}</button>)}
-                <button onClick={() => setAmount(String(Math.floor(sui(maxBet) * 1000) / 1000))}>макс</button>
-              </div>
+            <div className="odds">
+              <div><span>Шанс</span><b>{fmt(chance, 2)}%</b></div>
+              <div><span>Множитель</span><b>{fmt(multiplier, 4)}×</b></div>
+              <div><span>Выигрыш</span><b>{fmt(amountNum * multiplier, 4)}</b></div>
             </div>
 
-            <dl className="odds">
-              <div><dt>Шанс</dt><dd>{fmt(chance, 2)}%</dd></div>
-              <div><dt>Выплата</dt><dd>{fmt(multiplier, 4)}×</dd></div>
-              <div><dt>Выигрыш</dt><dd>{fmt(amountNum * multiplier, 4)} SUI</dd></div>
-              <div><dt>Макс. ставка</dt><dd>{fmt(sui(maxBet), 3)} SUI</dd></div>
-            </dl>
-
             {account ? (
-              <button className="play" disabled={!valid || busy || phase !== 'idle' || house?.paused} onClick={play}>
-                {phase === 'wait' ? 'Ждём блокчейн…' : phase === 'reveal' ? 'Смотрим результат…' : 'Сделать ставку'}
+              <button className="play" disabled={!canPlay} onClick={play}>
+                {phase === 'wait' && <span className="spinner" />}
+                {phase === 'wait' ? 'Подтверждаем в блокчейне' : phase === 'reveal' ? 'Смотрим…' : 'Сделать ставку'}
               </button>
             ) : (
-              <p className="hint">Подключите кошелёк, чтобы играть.</p>
+              <div className="connect-cta"><p>Подключите кошелёк, чтобы играть</p><ConnectButton /></div>
             )}
-            {!valid && account && <p className="hint">Ставка от {MIN_BET} до {fmt(sui(maxBet), 3)} SUI.</p>}
-            {error && <p className="err">{error}</p>}
-
-            {last && (
-              <div className={`result ${last.won ? 'win' : 'lose'}`} aria-live="polite">
-                <div className="big">{describe(last).res}</div>
-                <div>
-                  {last.won ? `Выигрыш ${fmt(sui(last.payout), 4)} SUI` : `Проигрыш ${fmt(sui(last.bet), 4)} SUI`}
-                  {' · '}<a href={`${EXPLORER}/tx/${last.digest}`} target="_blank" rel="noreferrer">транзакция</a>
-                </div>
-              </div>
-            )}
+            {account && !valid && idle && <p className="hint">{!crashOk ? 'Множитель от 1.01 до 100.' : `Ставка от ${MIN_BET} до ${fmt(sui(maxBet), 3)} SUI.`}</p>}
+            {error && <p className="err-text">{error}</p>}
           </div>
         </section>
 
-        {history.length > 0 && (
-          <section className="card">
-            <h2>Ваши ставки в этой сессии</h2>
-            <table className="hist">
-              <thead><tr><th>Игра</th><th>Выбор</th><th>Итог</th><th>Сумма</th></tr></thead>
+        <section className="feed">
+          <div className="feed-head">
+            <h2>Ставки</h2>
+            <div className="seg">
+              <button className={feedTab === 'all' ? 'on' : ''} onClick={() => setFeedTab('all')}>Все</button>
+              <button className={feedTab === 'mine' ? 'on' : ''} onClick={() => setFeedTab('mine')} disabled={!account}>Мои</button>
+            </div>
+            <span className="live"><i />в реальном времени</span>
+          </div>
+          <div className="scroll">
+            <table>
+              <thead><tr><th>Игра</th><th>Игрок</th><th>Ставка</th><th>Итог</th><th>Множ.</th><th>Выплата</th></tr></thead>
               <tbody>
-                {history.map((b) => {
-                  const d = describe(b);
-                  return (
-                    <tr key={b.digest}>
-                      <td>{GAMES[b.game].name}</td>
-                      <td>{d.pick}</td>
-                      <td><a href={`${EXPLORER}/tx/${b.digest}`} target="_blank" rel="noreferrer">{d.res}</a></td>
-                      <td className={b.won ? 'pos' : 'neg'}>{b.won ? `+${fmt(sui(b.payout - b.bet), 4)}` : `−${fmt(sui(b.bet), 4)}`}</td>
-                    </tr>
-                  );
-                })}
+                {feedRows.map((f) => (
+                  <tr key={f.id} className={f.player === account?.address ? 'me' : ''}>
+                    <td>{GAMES[f.game]?.name}</td>
+                    <td>{short(f.player)}</td>
+                    <td>{fmt(sui(f.bet), 3)}</td>
+                    <td><a href={`${EXPLORER}/tx/${f.digest}`} target="_blank" rel="noreferrer">{resultText(f)}</a></td>
+                    <td className={f.won ? 'win' : 'lose'}>{multText(f)}</td>
+                    <td className={f.won ? 'win' : 'lose'}>{f.won ? `+${fmt(sui(f.payout - f.bet), 3)}` : `−${fmt(sui(f.bet), 3)}`}</td>
+                  </tr>
+                ))}
+                {!feedRows.length && <tr><td colSpan={6} className="empty">Пока нет ставок</td></tr>}
               </tbody>
             </table>
-          </section>
-        )}
+          </div>
+        </section>
 
-        <section className="card text">
-          <h2>Как начать</h2>
-          <ol>
-            <li>Нажмите «Connect Wallet». Подойдёт MetaMask (нужно расширение MetaMask в Chrome, Brave или Firefox; при первом входе он попросит установить дополнение «Sui»), кошелёк Slush (вход через Google) или «Кошелёк в браузере» (без установки, ключ хранится в этом браузере, только для тестнета).</li>
-            <li>Нажмите «Получить 1 тестовый SUI» под балансом. Браузер 10–60 секунд решает задачу крана, вкладку не закрывайте. Запасной вариант: <a href={faucetUrl} target="_blank" rel="noreferrer">faucet.sui.io</a>. Это не настоящие деньги.</li>
-            <li>Выберите игру, ставку и нажмите «Сделать ставку». Результат приходит за пару секунд.</li>
-          </ol>
-          <h2>Почему это честно</h2>
-          <p>
-            Вся игра происходит в смарт-контракте на Move в сети Sui testnet. Случайное число выдаёт сам блокчейн (Sui Randomness),
-            ни игрок, ни казино не могут его подменить. Ставка и выплата проходят в одной транзакции, преимущество казино 2% во всех играх.
-          </p>
-          <p className="links">
-            <a href={`${EXPLORER}/object/${PACKAGE}`} target="_blank" rel="noreferrer">Контракт</a>
-            <a href={`${EXPLORER}/object/${HOUSE}`} target="_blank" rel="noreferrer">Банк казино</a>
-          </p>
+        <section className="info">
+          <div className="stats">
+            <div className="stat"><span>Банк казино</span><b>{house ? fmt(sui(house.bank), 2) : '…'} SUI</b></div>
+            <div className="stat"><span>Ставок сыграно</span><b>{house ? fmt(house.bets, 0) : '…'}</b></div>
+            <div className="stat"><span>Оборот</span><b>{house ? fmt(sui(house.wagered), 1) : '…'} SUI</b></div>
+            <div className="stat"><span>Преимущество казино</span><b>2%</b></div>
+          </div>
+          <details className="about">
+            <summary>Как играть и почему это честно</summary>
+            <ol>
+              <li>Подключите кошелёк: MetaMask (расширение в Chrome, Brave или Firefox, при первом входе он попросит установить дополнение «Sui»), Slush (вход через Google) или «Кошелёк в браузере» без установки.</li>
+              <li>Нажмите «Получить SUI» вверху: это бесплатные тестовые монеты, не настоящие деньги.</li>
+              <li>Выберите игру и ставку. Результат приходит из блокчейна за 1–2 секунды.</li>
+            </ol>
+            <p>Каждая ставка — одна транзакция в смарт-контракте на Move в сети Sui testnet. Случайное число выдаёт сам блокчейн (Sui Randomness), его не может подменить ни игрок, ни казино. Любой результат можно проверить по ссылке на транзакцию.</p>
+            <p className="links">
+              <a href={`${EXPLORER}/object/${PACKAGE}`} target="_blank" rel="noreferrer">Контракт</a>
+              <a href={`${EXPLORER}/object/${HOUSE}`} target="_blank" rel="noreferrer">Банк казино</a>
+              <a href="https://github.com/RTFGX/sui-casino" target="_blank" rel="noreferrer">Код</a>
+            </p>
+          </details>
         </section>
       </main>
-
-      <footer className="foot">Тестовая версия. Только тестовые SUI, без реальных денег.</footer>
+      <footer className="foot">Sui Casino · тестовая сеть Sui, без реальных денег</footer>
     </div>
   );
 }
