@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--proxy-server=http://127.0.0.1:46647', '--proxy-bypass-list=localhost;127.0.0.1'] });
+const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+const p = await ctx.newPage();
+p.on('console', m => { if (m.type() === 'error') console.log('console:', m.text().slice(0, 300)); });
+await p.goto('http://localhost:4173/', { waitUntil: 'networkidle' });
+await p.waitForTimeout(3000);
+await p.screenshot({ path: '/tmp/s1.png', fullPage: true });
+console.log(await p.locator('.stats').innerText());
+await b.close();

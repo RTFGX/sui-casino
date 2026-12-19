@@ -1,0 +1,12 @@
+import { SuiGrpcClient } from '@mysten/sui/grpc';
+import { Transaction, coinWithBalance } from '@mysten/sui/transactions';
+import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
+import fs from 'fs';
+const ks = JSON.parse(fs.readFileSync(process.env.HOME + '/.sui/sui_config/sui.keystore'));
+const kp = Ed25519Keypair.fromSecretKey(Buffer.from(ks[0], 'base64').subarray(1));
+const client = new SuiGrpcClient({ network: 'testnet', baseUrl: 'https://fullnode.testnet.sui.io:443' });
+const tx = new Transaction();
+tx.transferObjects([coinWithBalance({ balance: BigInt(process.argv[3]) })], process.argv[2]);
+const r = await client.signAndExecuteTransaction({ transaction: tx, signer: kp });
+await client.core.waitForTransaction({ digest: (r.Transaction||r.FailedTransaction).digest });
+console.log('sent', (r.Transaction||r.FailedTransaction).digest);

@@ -1,0 +1,168 @@
+/// SUI Casino (testnet): coin flip, dice and crash, settled in one transaction
+/// with Sui native randomness (0x8). The house is a shared object holding
+/// the bankroll. House edge is 2% on every game.
+module casino::casino;
+
+use sui::balance::{Self, Balance};
+use sui::coin::{Self, Coin};
+use sui::event;
+use sui::random::{Random, new_generator};
+use sui::sui::SUI;
+
+// === Errors ===
+const EPaused: u64 = 1;
+const EBetTooSmall: u64 = 2;
+const EBetTooLarge: u64 = 3;
+const EBadChoice: u64 = 4;
+const EHouseTooSmall: u64 = 5;
+const EInsufficientBank: u64 = 6;
+
+// === Game ids (used in events) ===
+const GAME_COIN: u8 = 0;
+const GAME_DICE: u8 = 1;
+const GAME_CRASH: u8 = 2;
+
+/// 0.01 SUI
+const MIN_BET: u64 = 10_000_000;
+/// Max profit of a single bet = bank / RISK_DIVISOR (5% of the bank).
+const RISK_DIVISOR: u64 = 20;
+/// Return to player, in percent (house edge 2%).
+const RTP: u64 = 98;
+
+public struct AdminCap has key, store { id: UID }
+
+public struct House has key {
+    id: UID,
+    bank: Balance<SUI>,
+    max_bet: u64,
+    paused: bool,
+    bets: u64,
+    wagered: u64,
+    paid_out: u64,
+}
+
+/// Emitted for every settled bet. `result` is the coin side (0/1), the dice
+/// roll (1..100) or the crash point x100 (e.g. 245 = 2.45x).
+public struct BetSettled has copy, drop {
+    game: u8,
+    player: address,
+    bet: u64,
+    choice: u64,
+    result: u64,
+    won: bool,
+    payout: u64,
+}
+
+public struct Funded has copy, drop { from: address, amount: u64 }
+
+fun init(ctx: &mut TxContext) {
+    transfer::share_object(House {
+        id: object::new(ctx),
+        bank: balance::zero(),
+        max_bet: 1_000_000_000, // 1 SUI
+        paused: false,
+        bets: 0,
+        wagered: 0,
+        paid_out: 0,
+    });
+    transfer::transfer(AdminCap { id: object::new(ctx) }, ctx.sender());
+}
+
+// === Bankroll ===
+
+/// Anyone can add SUI to the bank.
+public fun fund(house: &mut House, c: Coin<SUI>, ctx: &TxContext) {
+    event::emit(Funded { from: ctx.sender(), amount: c.value() });
+    house.bank.join(c.into_balance());
+}
+
+public fun withdraw(_: &AdminCap, house: &mut House, amount: u64, ctx: &mut TxContext): Coin<SUI> {
+    coin::take(&mut house.bank, amount, ctx)
+}
+
+public fun set_max_bet(_: &AdminCap, house: &mut House, max_bet: u64) {
+    house.max_bet = max_bet;
+}
+
+public fun set_paused(_: &AdminCap, house: &mut House, paused: bool) {
+    house.paused = paused;
+}
+
+// === Views ===
+public fun bank_value(house: &House): u64 { house.bank.value() }
+public fun max_bet(house: &House): u64 { house.max_bet }
+public fun is_paused(house: &House): bool { house.paused }
+
+// === Games ===
+// Random-consuming functions must be private `entry` (not `public`), so no
+// other contract can wrap them and revert unfavourable results.
+
+/// Coin flip: guess 0 (heads) or 1 (tails). Pays 1.96x.
+entry fun coin_flip(house: &mut House, r: &Random, bet: Coin<SUI>, side: u8, ctx: &mut TxContext) {
+    assert!(side < 2, EBadChoice);
+    let amount = bet.value();
+    let payout = amount * 2 * RTP / 100;
+    let mut g = new_generator(r, ctx);
+    let result = g.generate_u8_in_range(0, 1);
+    settle(house, bet, GAME_COIN, side as u64, result as u64, result == side, payout, ctx);
+}
+
+/// Dice: roll 1..100, win if roll <= target (target 1..95).
+/// Pays 98 / target (e.g. target 49 -> 2x).
+entry fun dice(house: &mut House, r: &Random, bet: Coin<SUI>, target: u8, ctx: &mut TxContext) {
+    assert!(target >= 1 && target <= 95, EBadChoice);
+    let amount = bet.value();
+    let payout = amount * RTP / (target as u64);
+    let mut g = new_generator(r, ctx);
+    let roll = g.generate_u8_in_range(1, 100);
+    settle(house, bet, GAME_DICE, target as u64, roll as u64, roll <= target, payout, ctx);
+}
+
+/// Crash (instant): pick a cash-out multiplier x100 (101 = 1.01x .. 10000 = 100x).
+/// A crash point is drawn; win if it is >= your target. Pays target.
+entry fun crash(house: &mut House, r: &Random, bet: Coin<SUI>, target_x100: u64, ctx: &mut TxContext) {
+    assert!(target_x100 >= 101 && target_x100 <= 10_000, EBadChoice);
+    let amount = bet.value();
+    let payout = amount * target_x100 / 100;
+    let mut g = new_generator(r, ctx);
+    let u = g.generate_u64_in_range(0, 999_999);
+    // crash point = 0.98 / (1 - u), in hundredths; P(point >= t) = 0.98 / t
+    let point = RTP * 1_000_000 / (1_000_000 - u);
+    settle(house, bet, GAME_CRASH, target_x100, point, point >= target_x100, payout, ctx);
+}
+
+#[allow(lint(self_transfer))]
+fun settle(
+    house: &mut House,
+    bet: Coin<SUI>,
+    game: u8,
+    choice: u64,
+    result: u64,
+    won: bool,
+    payout: u64,
+    ctx: &mut TxContext,
+) {
+    assert!(!house.paused, EPaused);
+    let amount = bet.value();
+    assert!(amount >= MIN_BET, EBetTooSmall);
+    assert!(amount <= house.max_bet, EBetTooLarge);
+    let bank = house.bank.value();
+    assert!(bank > 0, EHouseTooSmall);
+    assert!(payout - amount <= bank / RISK_DIVISOR, EInsufficientBank);
+
+    house.bank.join(bet.into_balance());
+    house.bets = house.bets + 1;
+    house.wagered = house.wagered + amount;
+
+    let player = ctx.sender();
+    // Losing path costs less gas than winning path, so a player cannot
+    // profit by setting a gas budget that aborts only losing outcomes.
+    if (won) {
+        house.paid_out = house.paid_out + payout;
+        transfer::public_transfer(coin::take(&mut house.bank, payout, ctx), player);
+    };
+    event::emit(BetSettled { game, player, bet: amount, choice, result, won, payout: if (won) payout else 0 });
+}
+
+#[test_only]
+public fun init_for_testing(ctx: &mut TxContext) { init(ctx) }

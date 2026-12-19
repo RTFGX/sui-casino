@@ -1,0 +1,18 @@
+import { SuiGrpcClient } from '@mysten/sui/grpc';
+import { Transaction } from '@mysten/sui/transactions';
+import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
+import { decodeSuiPrivateKey } from '@mysten/sui/cryptography';
+import fs from 'fs';
+const ks = JSON.parse(fs.readFileSync(process.env.HOME + '/.sui/sui_config/sui.keystore'));
+const raw = Buffer.from(ks[0], 'base64');
+const kp = Ed25519Keypair.fromSecretKey(raw.subarray(1));
+const client = new SuiGrpcClient({ network: 'testnet', baseUrl: 'https://fullnode.testnet.sui.io:443' });
+console.log('addr', kp.toSuiAddress());
+console.log(JSON.stringify(await client.core.getBalance({ owner: kp.toSuiAddress() })));
+if (process.argv[2]==="bal") process.exit(0);
+const { modules, dependencies } = JSON.parse(fs.readFileSync('bytecode.json'));
+const tx = new Transaction(); tx.setGasBudget(1_100_000_000);
+const [cap] = tx.publish({ modules, dependencies });
+tx.transferObjects([cap], kp.toSuiAddress());
+const res = await client.signAndExecuteTransaction({ transaction: tx, signer: kp, include: { effects: true, objectTypes: true } });
+console.log(JSON.stringify(res, (k, v) => typeof v === 'bigint' ? v.toString() : v, 1).slice(0, 6000));
