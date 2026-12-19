@@ -4,6 +4,7 @@ import { ConnectButton } from '@mysten/dapp-kit-react/ui';
 import { Transaction, coinWithBalance } from '@mysten/sui/transactions';
 import { bcs } from '@mysten/sui/bcs';
 import { requestTestSui } from './faucet';
+import { CoinStage, CrashStage, DiceStage, type Outcome, type Phase } from './Stage';
 import { EXPLORER, HOUSE, MIN_BET, MIST, PACKAGE } from './config';
 
 type Game = 'coin' | 'dice' | 'crash';
@@ -60,6 +61,16 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [last, setLast] = useState<Bet | null>(null);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [pending, setPending] = useState<Bet | null>(null);
+  const outcome: Outcome = pending ?? last;
+  const onDone = useCallback(() => {
+    setPending((b) => {
+      if (b) { setLast(b); setHistory((h) => [b, ...h].slice(0, 20)); }
+      return null;
+    });
+    setPhase('idle');
+  }, []);
   const [history, setHistory] = useState<Bet[]>([]);
   const [faucet, setFaucet] = useState<{ state: 'idle' | 'work' | 'ok' | 'err'; pct?: number; msg?: string }>({ state: 'idle' });
 
@@ -110,7 +121,7 @@ export default function App() {
 
   async function play() {
     if (!account) return;
-    setError(''); setBusy(true); setLast(null);
+    setError(''); setBusy(true); setLast(null); setPhase('wait');
     try {
       const tx = new Transaction();
       const coin = coinWithBalance({ balance: BigInt(Math.round(amountNum * MIST)) });
@@ -130,12 +141,13 @@ export default function App() {
           game: p.game, bet: Number(p.bet), choice: Number(p.choice), result: Number(p.result),
           won: p.won, payout: Number(p.payout), digest,
         };
-        setLast(b);
-        setHistory((h) => [b, ...h].slice(0, 20));
-      }
+        setPending(b);
+        setPhase('reveal');
+      } else setPhase('idle');
       loadHouse(); loadBalance();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
+      setPhase('idle');
       setError(/reject|cancel/i.test(msg) ? 'Подпись отменена.' : /insufficient|balance/i.test(msg) ? 'Недостаточно SUI на кошельке. Пополните его на faucet.' : msg);
     } finally {
       setBusy(false);
@@ -177,11 +189,15 @@ export default function App() {
           <nav className="tabs" role="tablist">
             {GAMES.map((g) => (
               <button key={g.id} role="tab" aria-selected={game === g.id} className={game === g.id ? 'on' : ''}
-                onClick={() => { setGame(g.id); setLast(null); setError(''); }}>
+                disabled={phase !== 'idle'} onClick={() => { setGame(g.id); setLast(null); setError(''); }}>
                 {g.name}
               </button>
             ))}
           </nav>
+
+          {game === 'coin' && <CoinStage phase={phase} outcome={outcome} side={side} onDone={onDone} />}
+          {game === 'dice' && <DiceStage phase={phase} outcome={outcome} target={target} onDone={onDone} />}
+          {game === 'crash' && <CrashStage phase={phase} outcome={outcome} target={crashTarget >= 101 ? crashTarget : 200} onDone={onDone} />}
 
           <div className="game">
             {game === 'coin' && (
@@ -231,8 +247,8 @@ export default function App() {
             </dl>
 
             {account ? (
-              <button className="play" disabled={!valid || busy || house?.paused} onClick={play}>
-                {busy ? 'Ждём блокчейн…' : 'Сделать ставку'}
+              <button className="play" disabled={!valid || busy || phase !== 'idle' || house?.paused} onClick={play}>
+                {phase === 'wait' ? 'Ждём блокчейн…' : phase === 'reveal' ? 'Смотрим результат…' : 'Сделать ставку'}
               </button>
             ) : (
               <p className="hint">Подключите кошелёк, чтобы играть.</p>

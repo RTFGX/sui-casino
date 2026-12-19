@@ -94,3 +94,33 @@ input[type=range] { width: 100%; accent-color: var(--accent-c); height: 32px; }
 .acct code { color: var(--ink); font-size: 12px; }
 .linkbtn { border: 0; background: none; padding: 0; color: var(--accent-c); font-size: 13px; }
 .linkbtn:hover { text-decoration: underline; }
+
+/* Stage (game visuals) */
+.stage { border-bottom: 1px solid var(--line); background: #FAFBFD; padding: 18px 16px 14px; display: grid; justify-items: center; gap: 8px; min-height: 196px; align-content: center; }
+.stage-cap { margin: 0; color: var(--sub); font-size: 13px; }
+
+.coin-stage { perspective: 600px; }
+.coin { width: 112px; height: 112px; position: relative; transform-style: preserve-3d; }
+.coin .face { position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; font-size: 40px; font-weight: 700; backface-visibility: hidden; color: #fff; background: #1A56DB; box-shadow: inset 0 0 0 6px #3B73E8, inset 0 0 0 8px #1546B3; }
+.coin .back { transform: rotateY(180deg); background: #1546B3; box-shadow: inset 0 0 0 6px #2A5FCC, inset 0 0 0 8px #0F3A99; }
+.coin.won .face { box-shadow: inset 0 0 0 6px #3B73E8, 0 0 0 4px #A7F3D0; }
+.coin.lost .face { filter: grayscale(.6); }
+
+.dice-stage { gap: 10px; }
+.roll { font-size: 52px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; min-width: 3ch; text-align: center; color: var(--ink); }
+.roll.won { color: var(--pos); } .roll.lost { color: var(--neg); }
+.track { position: relative; width: 100%; height: 12px; border-radius: 6px; background: #E5E7EB; }
+.win-zone { position: absolute; inset: 0 auto 0 0; border-radius: 6px 0 0 6px; background: #BFD1F6; transition: width .15s; }
+.marker { position: absolute; top: -5px; width: 4px; height: 22px; margin-left: -2px; border-radius: 2px; background: var(--ink); transition: left .9s cubic-bezier(.15,.7,.2,1); }
+.marker.fast { transition: left .07s linear; }
+.track-labels { width: 100%; display: flex; justify-content: space-between; font-size: 12px; color: var(--sub); }
+
+.crash-stage { justify-items: stretch; padding-bottom: 8px; }
+.mult { font-size: 40px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; display: flex; align-items: baseline; gap: 10px; }
+.mult small { font-size: 13px; font-weight: 500; color: var(--sub); }
+.mult.won { color: var(--pos); } .mult.lost { color: var(--neg); }
+.chart { display: block; overflow: visible; }
+.chart .tgt { stroke: #9CA3AF; stroke-dasharray: 4 4; }
+.chart .tgt-label { font-size: 11px; fill: var(--sub); }
+
+@media (prefers-reduced-motion: reduce) { .coin, .marker { transition: none !important; } }
