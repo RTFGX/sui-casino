@@ -1,0 +1,11 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--proxy-server=' + process.env.HTTPS_PROXY, '--proxy-bypass-list=localhost;127.0.0.1'] });
+const p = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+p.on('console', m => { if (!/slush|metadata|TUNNEL|burner/i.test(m.text())) console.log('console:', m.type(), m.text().slice(0, 200)); });
+await p.goto('http://localhost:4173/', { waitUntil: 'networkidle' });
+await p.getByText('Connect Wallet', { exact: true }).click();
+await p.waitForTimeout(800);
+await p.getByRole('button', { name: /MetaMask/ }).click();
+await p.waitForTimeout(2500);
+await p.screenshot({ path: '/tmp/s6.png' });
+await b.close();
