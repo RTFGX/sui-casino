@@ -3,6 +3,7 @@ import { useCurrentAccount, useCurrentClient, useDAppKit } from '@mysten/dapp-ki
 import { ConnectButton } from '@mysten/dapp-kit-react/ui';
 import { Transaction, coinWithBalance } from '@mysten/sui/transactions';
 import { bcs } from '@mysten/sui/bcs';
+import { requestTestSui } from './faucet';
 import { EXPLORER, HOUSE, MIN_BET, MIST, PACKAGE } from './config';
 
 type Game = 'coin' | 'dice' | 'crash';
@@ -60,6 +61,19 @@ export default function App() {
   const [error, setError] = useState('');
   const [last, setLast] = useState<Bet | null>(null);
   const [history, setHistory] = useState<Bet[]>([]);
+  const [faucet, setFaucet] = useState<{ state: 'idle' | 'work' | 'ok' | 'err'; pct?: number; msg?: string }>({ state: 'idle' });
+
+  async function getSui() {
+    if (!account) return;
+    setFaucet({ state: 'work', pct: 0 });
+    try {
+      const r = await requestTestSui(account.address, (d, exp) => setFaucet({ state: 'work', pct: Math.min(99, Math.round((100 * d) / exp)) }));
+      setFaucet({ state: 'ok', msg: `Пришло ${r.amount / MIST} SUI` });
+      setTimeout(() => loadBalance().catch(() => {}), 1500);
+    } catch (e) {
+      setFaucet({ state: 'err', msg: e instanceof Error ? e.message : String(e) });
+    }
+  }
 
   const loadHouse = useCallback(async () => {
     const { object } = await client.core.getObject({ objectId: HOUSE, include: { content: true } });
@@ -150,7 +164,12 @@ export default function App() {
         {account && (
           <section className="acct">
             <span>Кошелёк <code data-addr={account.address}>{account.address.slice(0, 8)}…{account.address.slice(-6)}</code></span>
-            <a href={faucetUrl} target="_blank" rel="noreferrer">Получить тестовые SUI</a>
+            {faucet.state === 'work' ? (
+              <span>Кран считает задачу… {faucet.pct}%</span>
+            ) : (
+              <button className="linkbtn" onClick={getSui}>Получить 1 тестовый SUI</button>
+            )}
+            {faucet.msg && <span className={faucet.state === 'ok' ? 'pos' : 'neg'}>{faucet.msg}</span>}
           </section>
         )}
 
@@ -258,8 +277,8 @@ export default function App() {
         <section className="card text">
           <h2>Как начать</h2>
           <ol>
-            <li>Нажмите «Connect Wallet». Подойдёт кошелёк Slush (вход через Google) или одноразовый тестовый кошелёк прямо в браузере (Unsafe Burner Wallet, он живёт только в этой вкладке).</li>
-            <li>Получите бесплатные тестовые SUI на <a href={faucetUrl} target="_blank" rel="noreferrer">faucet.sui.io</a>. Это не настоящие деньги.</li>
+            <li>Нажмите «Connect Wallet». Подойдёт MetaMask (при первом входе он попросит установить дополнение «Sui» (Snap)), кошелёк Slush (вход через Google) или одноразовый тестовый кошелёк прямо в браузере (Unsafe Burner Wallet, он живёт только в этой вкладке).</li>
+            <li>Нажмите «Получить 1 тестовый SUI» под балансом. Браузер 10–60 секунд решает задачу крана, вкладку не закрывайте. Запасной вариант: <a href={faucetUrl} target="_blank" rel="noreferrer">faucet.sui.io</a>. Это не настоящие деньги.</li>
             <li>Выберите игру, ставку и нажмите «Сделать ставку». Результат приходит за пару секунд.</li>
           </ol>
           <h2>Почему это честно</h2>

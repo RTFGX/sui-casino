@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core';
 import { execSync } from 'child_process';
-const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--proxy-server=http://127.0.0.1:46647', '--proxy-bypass-list=localhost;127.0.0.1'] });
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--proxy-server=' + process.env.HTTPS_PROXY + '', '--proxy-bypass-list=localhost;127.0.0.1'] });
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
 const p = await ctx.newPage();
 p.on('console', m => { if (m.type() === 'error' && !/slush|metadata|TUNNEL/.test(m.text())) console.log('console:', m.text().slice(0, 300)); });

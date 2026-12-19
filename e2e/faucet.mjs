@@ -1,0 +1,18 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--proxy-server=' + process.env.HTTPS_PROXY, '--proxy-bypass-list=localhost;127.0.0.1'] });
+const p = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+p.on('console', m => { if (m.type() === 'error' && !/slush|metadata|TUNNEL/.test(m.text())) console.log('console:', m.text().slice(0, 300)); });
+await p.goto(process.argv[2] || 'http://localhost:4173/', { waitUntil: 'networkidle' });
+await p.getByText('Connect Wallet', { exact: true }).click();
+await p.getByRole('button', { name: 'Unsafe Burner Wallet logo' }).click();
+await p.waitForSelector('code[data-addr]');
+const t0 = Date.now();
+await p.getByRole('button', { name: 'Получить 1 тестовый SUI' }).click();
+await p.waitForSelector('.acct .pos, .acct .neg', { timeout: 240000 });
+console.log('faucet:', await p.locator('.acct .pos, .acct .neg').innerText(), ((Date.now() - t0) / 1000).toFixed(0) + 's');
+await p.waitForTimeout(4000);
+console.log((await p.locator('.stats').innerText()).replace(/\n/g, ' '));
+await p.getByRole('button', { name: 'Сделать ставку' }).click();
+await p.waitForSelector('.result, .err', { timeout: 60000 });
+console.log('bet =>', (await p.locator('.result, .err').first().innerText()).replace(/\n/g, ' | '));
+await b.close();

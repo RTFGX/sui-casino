@@ -10,10 +10,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@kunalabs-io/sui-snap-wallet": "^0.5.0",
     "@mysten/dapp-kit-core": "^2.0.6",
     "@mysten/dapp-kit-react": "^3.0.6",
     "@mysten/sui": "^3.2.0",
     "@tanstack/react-query": "^5.108.9",
+    "hash-wasm": "^4.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
