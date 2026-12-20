@@ -1,6 +1,6 @@
 // Original faceted-gem art for "Prism" (SVG strings -> data URLs).
-const svg = (body: string, defs = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs>${defs}</defs>${body}</svg>`;
-type P = [number, number];
+export const svg = (body: string, defs = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs>${defs}</defs>${body}</svg>`;
+export type P = [number, number];
 const pts = (a: P[]) => a.map((p) => p.join(',')).join(' ');
 const mix = (h: string, k: number) => { // lighten (k>0) or darken (k<0) a hex color
   const n = parseInt(h.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)));
@@ -8,7 +8,7 @@ const mix = (h: string, k: number) => { // lighten (k>0) or darken (k<0) a hex c
 };
 
 /** Gem: outer polygon, inner "table" polygon, facets between them shaded around the light. */
-function gem(outer: P[], inner: P[], color: string, id: string) {
+export function gem(outer: P[], inner: P[], color: string, id: string) {
   let facets = '';
   const n = outer.length;
   for (let i = 0; i < n; i++) {
@@ -28,7 +28,7 @@ function gem(outer: P[], inner: P[], color: string, id: string) {
     <path d="M30 28l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#fff" opacity=".85"/>`,
     `<linearGradient id="t${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${mix(color, 0.55)}"/><stop offset=".6" stop-color="${color}"/><stop offset="1" stop-color="${mix(color, -0.3)}"/></linearGradient>`);
 }
-const ring = (n: number, r: number, cx = 50, cy = 50, rot = -90, sy = 1): P[] =>
+export const ring = (n: number, r: number, cx = 50, cy = 50, rot = -90, sy = 1): P[] =>
   Array.from({ length: n }, (_, i) => { const a = ((rot + (360 / n) * i) * Math.PI) / 180; return [+(cx + r * Math.cos(a)).toFixed(1), +(cy + r * Math.sin(a) * sy).toFixed(1)]; });
 
 const amethyst = gem(ring(6, 40), ring(6, 20), '#9B4DFF', 'a');

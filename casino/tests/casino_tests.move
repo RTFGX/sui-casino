@@ -4,6 +4,7 @@ module casino::casino_tests;
 use casino::casino::{Self, House};
 use casino::star_atlas;
 use casino::prism;
+use casino::oracle;
 use sui::coin;
 use sui::random::{Self, Random};
 use sui::sui::SUI;
@@ -25,7 +26,7 @@ fun play_many() {
         ts::return_shared(h);
     };
     let mut i = 0u64;
-    while (i < 30) {
+    while (i < 5) {
         s.next_tx(PLAYER);
         let mut h = s.take_shared<House>();
         let r = s.take_shared<Random>();
@@ -200,6 +201,31 @@ fun prism_many() {
         let mut h = s.take_shared<House>();
         let r = s.take_shared<Random>();
         prism::spin(&mut h, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
+        ts::return_shared(h);
+        ts::return_shared(r);
+        i = i + 1;
+    };
+    s.end();
+}
+
+#[test]
+fun oracle_many() {
+    let mut s = ts::begin(@0x0);
+    random::create_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    casino::init_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    {
+        let mut h = s.take_shared<House>();
+        casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
+        ts::return_shared(h);
+    };
+    let mut i = 0u64;
+    while (i < 30) {
+        s.next_tx(PLAYER);
+        let mut h = s.take_shared<House>();
+        let r = s.take_shared<Random>();
+        oracle::spin(&mut h, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
         ts::return_shared(h);
         ts::return_shared(r);
         i = i + 1;

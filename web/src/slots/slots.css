@@ -145,3 +145,48 @@
 @keyframes popin2 { from { transform: translateX(-50%) scale(.6); opacity: 0; } }
 .prism .win-label { background: #1A0F38; border-color: rgba(196,181,253,.7); }
 @media (max-width: 560px) { .prism-logo { font-size: 19px; } .wild-reel span { font-size: 9px; letter-spacing: .06em; } }
+
+/* ---------- Sky Oracle theme ---------- */
+.oracle .slot-stage { background: linear-gradient(180deg, #1B2A6B 0%, #2C3C8C 35%, #5B4A9E 70%, #8A5A8C 100%); }
+.oracle-sky { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.oracle-sky i { position: absolute; width: 60%; height: 34%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,255,255,.22), transparent); filter: blur(8px); animation: cloud 26s linear infinite; }
+.oracle-sky i:nth-child(1) { top: 6%; left: -20%; } .oracle-sky i:nth-child(2) { top: 52%; left: 30%; animation-duration: 34s; animation-delay: -12s; } .oracle-sky i:nth-child(3) { top: 78%; left: -40%; animation-duration: 40s; animation-delay: -20s; }
+@keyframes cloud { from { transform: translateX(-30%); } to { transform: translateX(160%); } }
+.oracle-logo { font: 800 22px Georgia, serif; background: linear-gradient(180deg, #FFFBEB, #FDE68A 45%, #F59E0B); -webkit-background-clip: text; background-clip: text; color: transparent; letter-spacing: .03em; }
+.oracle-fs { color: #FEF3C7; }
+.og-wrap { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; z-index: 1; }
+.og-frame { position: relative; padding: 8px; border-radius: 16px; background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.06)); box-shadow: inset 0 0 0 2px rgba(253,230,138,.7), 0 14px 40px rgba(10,10,40,.5); backdrop-filter: blur(4px); }
+.og-grid { position: relative; aspect-ratio: 6 / 5; border-radius: 10px; overflow: hidden; background: linear-gradient(180deg, rgba(14,22,60,.82), rgba(30,20,60,.82)); }
+.og-grid.waiting .og-tile { animation: shimmer .6s ease-in-out infinite alternate; }
+@keyframes shimmer { to { filter: brightness(1.35); transform: translateY(-2%); } }
+.og-tile { position: absolute; width: calc(100% / 6); height: 20%; display: grid; place-items: center; padding: 1.2%; transition: top .5s cubic-bezier(.3,1.3,.55,1); will-change: top; }
+.og-tile img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.og-tile.gone { transition: top .38s cubic-bezier(.5,0,.9,.5); }
+.og-tile.win { z-index: 2; }
+.og-tile.win img { animation: owin .5s ease-in-out infinite alternate; filter: drop-shadow(0 0 10px rgba(253,230,138,.95)); }
+@keyframes owin { from { transform: scale(1); } to { transform: scale(1.14); } }
+.og-tile.pop img, .og-tile.pop .orb { animation: opop .3s ease-in forwards; }
+@keyframes opop { 40% { transform: scale(1.35); filter: brightness(2.5); opacity: 1; } 100% { transform: scale(0); opacity: 0; } }
+.og-tile.glow img { animation: owin .45s ease-in-out infinite alternate; filter: drop-shadow(0 0 16px #FDE68A) drop-shadow(0 0 30px #F59E0B); }
+.orb { width: 82%; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; font: 800 clamp(11px, 2.4vw, 20px) Manrope, sans-serif; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.7); position: relative; animation: orbglow 1.4s ease-in-out infinite alternate; }
+.orb::after { content: ''; position: absolute; inset: 8% 22% 50% 22%; border-radius: 50%; background: linear-gradient(rgba(255,255,255,.75), transparent); }
+.orb span { position: relative; z-index: 1; }
+@keyframes orbglow { to { filter: brightness(1.25) saturate(1.2); transform: scale(1.05); } }
+.orb.green { background: radial-gradient(circle at 35% 30%, #BBF7D0, #16A34A 60%, #14532D); box-shadow: 0 0 16px rgba(34,197,94,.7); }
+.orb.blue { background: radial-gradient(circle at 35% 30%, #BFDBFE, #2563EB 60%, #1E3A8A); box-shadow: 0 0 16px rgba(59,130,246,.75); }
+.orb.purple { background: radial-gradient(circle at 35% 30%, #E9D5FF, #9333EA 60%, #4C1D95); box-shadow: 0 0 18px rgba(168,85,247,.8); }
+.orb.red { background: radial-gradient(circle at 35% 30%, #FECACA, #DC2626 60%, #7F1D1D); box-shadow: 0 0 20px rgba(239,68,68,.85); }
+.orb.gold { background: radial-gradient(circle at 35% 30%, #FEF9C3, #EAB308 55%, #854D0E); box-shadow: 0 0 26px rgba(250,204,21,.95); }
+.og-tile.hit .orb { animation: orbhit .42s ease-out; box-shadow: 0 0 40px #fff; }
+@keyframes orbhit { 50% { transform: scale(1.45); filter: brightness(1.8); } }
+.og-labels { position: absolute; left: 50%; bottom: -2px; transform: translate(-50%, 50%); z-index: 4; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: max-content; max-width: 96%; }
+.og-labels span { font-size: 13px; font-weight: 700; color: #FFFBEB; padding: 5px 12px; border-radius: 999px; background: #2A1F5C; border: 1px solid rgba(253,230,138,.7); box-shadow: 0 6px 18px rgba(0,0,0,.5); animation: popin .25s ease-out; white-space: nowrap; }
+.og-mult { justify-self: center; display: flex; align-items: baseline; gap: 10px; padding: 6px 16px; border-radius: 14px; background: rgba(20,14,50,.75); border: 1px solid rgba(253,230,138,.6); animation: multpulse .4s ease-out; }
+.og-mult span { font-size: 12px; color: #FDE68A; } .og-mult b { font: 800 26px Manrope, sans-serif; color: #fff; text-shadow: 0 0 18px rgba(250,204,21,.8); }
+@keyframes multpulse { from { transform: scale(1.25); } }
+.oracle-ov { background: radial-gradient(70% 60% at 50% 45%, rgba(80,60,140,.92), rgba(15,12,40,.95)); }
+.oracle-ov h3 { color: #FEF3C7; }
+@media (min-width: 960px) {
+  .og-wrap { width: min(100%, 680px); justify-self: center; }
+}
+@media (max-width: 560px) { .oracle-logo { font-size: 18px; } .og-frame { padding: 5px; } .og-labels span { font-size: 11px; padding: 4px 9px; } }

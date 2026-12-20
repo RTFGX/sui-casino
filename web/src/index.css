@@ -202,3 +202,4 @@ td.empty { text-align: center; color: var(--sub); padding: 20px; }
   .game-card { scroll-snap-align: start; }
   .gc-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 }
+@media (max-width: 560px) { .feed td:first-child { white-space: normal; min-width: 84px; } .feed th, .feed td { padding-left: 10px; padding-right: 10px; } }
