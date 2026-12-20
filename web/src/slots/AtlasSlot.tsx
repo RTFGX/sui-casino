@@ -229,7 +229,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
   const canSpin = (ctx.connected || !!ctx.demo) && !spinning && !ctx.paused && bet <= maxBet + 1e-9 && bet >= 0.01;
   const lineWin = (sym: number, n: number) => (PAY[sym][n] * bet) / 10;
   const price = (bet * BUY_PRICE_X10) / 10;
-  // contract: 10% of the bank must cover 35x the price (keeps the bonus near its full RTP)
+  // contract: 10% of the bank must cover 15x the price
   const buyBankOk = ctx.bankMist === null || ctx.bankMist / 10 >= BUY_MIN_CAP_X * price * MIST || !!ctx.demo;
   const canBuy = canSpin && buyBankOk && bet <= MAX_BET + 1e-9;
   const bankForBuy = (BUY_MIN_CAP_X * price * 10);
@@ -351,7 +351,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
               ))}
             </svg>
             <p className="pt-foot">Выплаты на линии идут слева направо. Теоретический возврат игроку (RTP) {RTP}%, рассчитан полным перебором всех положений барабанов. Максимальный выигрыш за раунд {MAX_WIN_X}× ставки, но не больше 10% банка казино. Весь раунд, включая бесплатные вращения, решается одной транзакцией со случайным числом Sui.</p>
-            <p className="pt-foot">Покупка бонуса: 10 бесплатных вращений сразу за 57,5× ставки, с тем же выбором особого символа и теми же повторами. Средний бонус приносит 55,42× ставки, отдача покупки {fmtSui(BUY_RTP, 1)}%. Покупка доступна, когда 10% банка не меньше 35 цен покупки, чтобы лимит выигрыша почти не срезал отдачу.</p>
+            <p className="pt-foot">Покупка бонуса: 10 бесплатных вращений сразу за 57,5× ставки, с тем же выбором особого символа и теми же повторами. Средний бонус приносит 55,42× ставки, отдача покупки {fmtSui(BUY_RTP, 1)}%. Покупка доступна, когда 10% банка не меньше 15 цен покупки. Пока банк небольшой, лимит выигрыша за раунд снижает отдачу покупки примерно до 94,5%.</p>
           </div>
         </div>
       )}

@@ -20,7 +20,7 @@ const FREE_SPINS: u64 = 10;
 const MAX_FREE: u64 = 50;
 /// Bonus buy price: 57.5x the base bet.
 const BUY_PRICE_X10: u64 = 575;
-const BUY_MIN_CAP_X: u64 = 35;
+const BUY_MIN_CAP_X: u64 = 15;
 const EBadBet: u64 = 10;
 
 /// Reel strips, 5 x 38, symbols: 0..4 = 10 J Q K A, 5 hourglass, 6 astrolabe,
