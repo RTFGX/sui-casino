@@ -10,7 +10,7 @@ import { BigWin, MIST, SlotBar, fmtSui, slotMaxBet, useCountUp, useTimeline, typ
 type Show = { cells: Set<string>; lines: number[]; dim: boolean; label?: string } | null;
 type Overlay =
   | { kind: 'fs-intro'; count: number }
-  | { kind: 'pick'; sym: number; done: boolean }
+  | { kind: 'pick'; sym: number; prev: number; k: number; flip: number; done: boolean }
   | { kind: 'retrigger' }
   | { kind: 'summary'; amount: number; spins: number }
   | null;
@@ -160,13 +160,20 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
       tl.reset(); // a tap hurries only the current step, not the whole bonus
       setOverlay({ kind: 'fs-intro', count: 10 });
       await tl.sleep(2000);
-      const order = [...Array(9).keys()];
-      for (let k = 0; k < 16; k++) {
-        setOverlay({ kind: 'pick', sym: order[(k * 4 + ev.special + 1) % 9], done: false });
+      // the atlas opens and its pages turn, slowing down, until the chosen symbol
+      const FLIPS = 14;
+      const symAt = (k: number) => (k === FLIPS ? ev.special : (k * 4 + ev.special + 1) % 9);
+      const speed = () => (tl.hurried() ? 0.12 : turbo ? 0.5 : 1);
+      setOverlay({ kind: 'pick', sym: symAt(0), prev: symAt(0), k: 0, flip: 900 * speed(), done: false });
+      slotSfx.page();
+      await tl.sleep(1000);
+      for (let k = 1; k <= FLIPS; k++) {
+        const ms = 120 + k * k * 4;
+        setOverlay({ kind: 'pick', sym: symAt(k), prev: symAt(k - 1), k, flip: Math.max(60, ms * speed()), done: false });
         slotSfx.page();
-        await tl.sleep(70 + k * k * 1.6);
+        await tl.sleep(ms + 40);
       }
-      setOverlay({ kind: 'pick', sym: ev.special, done: true });
+      setOverlay({ kind: 'pick', sym: ev.special, prev: ev.special, k: FLIPS + 1, flip: 0, done: true });
       slotSfx.chosen();
       await tl.sleep(1900);
       setOverlay(null);
@@ -306,7 +313,22 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
         )}
         {overlay?.kind === 'pick' && (
           <div className="slot-ov">
-            <div className={`pick ${overlay.done ? 'done' : ''}`}><img src={SYM_IMG[overlay.sym]} alt="" /></div>
+            <div className={`atlas-book ${overlay.done ? 'done' : ''}`} style={{ ['--flip' as string]: `${overlay.flip}ms` }}>
+              <div className="ab-page ab-left"><span className="ab-stars" /></div>
+              <div className="ab-page ab-right"><img src={SYM_IMG[overlay.sym]} alt={SYM_NAME[overlay.sym]} /></div>
+              {overlay.k > 0 && !overlay.done && (
+                <div className="ab-flip" key={overlay.k}>
+                  <div className="ab-face ab-front"><img src={SYM_IMG[overlay.prev]} alt="" /></div>
+                  <div className="ab-face ab-back"><span className="ab-stars" /></div>
+                </div>
+              )}
+              {overlay.k === 0 && (
+                <div className="ab-cover">
+                  <div className="ab-face ab-front"><img src={SYM_IMG[BOOK]} alt="" /></div>
+                  <div className="ab-face ab-back"><span className="ab-stars" /></div>
+                </div>
+              )}
+            </div>
             <h3>{overlay.done ? `Особый символ: ${SYM_NAME[overlay.sym]}` : 'Атлас листает страницы…'}</h3>
           </div>
         )}
