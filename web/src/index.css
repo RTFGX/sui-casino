@@ -194,3 +194,12 @@ td.empty { text-align: center; color: var(--sub); padding: 20px; }
   .feed th:nth-child(2), .feed td:nth-child(2), .feed th:nth-child(5), .feed td:nth-child(5) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+.game-card .slot-art { width: 100%; height: 64px; object-fit: contain; }
+@media (max-width: 560px) { .game-card .slot-art { height: 46px; } }
+@media (max-width: 959px) {
+  .lobby { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(104px, 30%); overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding-bottom: 2px; }
+  .lobby::-webkit-scrollbar { display: none; }
+  .game-card { scroll-snap-align: start; }
+  .gc-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+}
+@media (max-width: 560px) { .feed td:first-child { white-space: normal; min-width: 84px; } .feed th, .feed td { padding-left: 10px; padding-right: 10px; } }

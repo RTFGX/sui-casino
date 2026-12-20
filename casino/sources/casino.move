@@ -164,5 +164,36 @@ fun settle(
     event::emit(BetSettled { game, player, bet: amount, choice, result, won, payout: if (won) payout else 0 });
 }
 
+// === Slots (used by the slot modules of this package) ===
+
+/// Bank share a single slot round may pay out at most (bank / 10).
+const SLOT_RISK_DIVISOR: u64 = 10;
+/// A slot bet is accepted only if the bank-based cap is at least this many bets.
+const SLOT_MIN_CAP_X: u64 = 100;
+
+/// Takes a slot bet into the bank. Returns (bet amount, max payout for this
+/// round). The max payout is fixed before randomness is drawn: 10% of the bank.
+public(package) fun slot_open(house: &mut House, bet: Coin<SUI>, max_bet: u64): (u64, u64) {
+    assert!(!house.paused, EPaused);
+    let amount = bet.value();
+    assert!(amount >= MIN_BET, EBetTooSmall);
+    assert!(amount <= max_bet && amount <= house.max_bet, EBetTooLarge);
+    let cap = house.bank.value() / SLOT_RISK_DIVISOR;
+    assert!(cap >= amount * SLOT_MIN_CAP_X, EInsufficientBank);
+    house.bank.join(bet.into_balance());
+    house.bets = house.bets + 1;
+    house.wagered = house.wagered + amount;
+    (amount, cap)
+}
+
+/// Pays a slot win to the sender.
+#[allow(lint(self_transfer))]
+public(package) fun slot_pay(house: &mut House, payout: u64, ctx: &mut TxContext) {
+    if (payout > 0) {
+        house.paid_out = house.paid_out + payout;
+        transfer::public_transfer(coin::take(&mut house.bank, payout, ctx), ctx.sender());
+    }
+}
+
 #[test_only]
 public fun init_for_testing(ctx: &mut TxContext) { init(ctx) }

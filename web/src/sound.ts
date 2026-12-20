@@ -17,7 +17,7 @@ function ac() {
   return ctx;
 }
 
-function tone(freq: number, dur: number, opts: { type?: OscillatorType; gain?: number; delay?: number; slide?: number } = {}) {
+export function tone(freq: number, dur: number, opts: { type?: OscillatorType; gain?: number; delay?: number; slide?: number } = {}) {
   const a = ac();
   if (!a) return;
   const t = a.currentTime + (opts.delay ?? 0);
@@ -34,7 +34,7 @@ function tone(freq: number, dur: number, opts: { type?: OscillatorType; gain?: n
   o.stop(t + dur + 0.05);
 }
 
-function noise(dur: number, from: number, to: number, gain = 0.12) {
+export function noise(dur: number, from: number, to: number, gain = 0.12) {
   const a = ac();
   if (!a) return;
   const len = Math.floor(a.sampleRate * dur);
