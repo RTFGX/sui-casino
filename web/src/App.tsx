@@ -3,7 +3,7 @@ import { useCurrentAccount, useCurrentClient, useDAppKit } from '@mysten/dapp-ki
 import { ConnectButton } from '@mysten/dapp-kit-react/ui';
 import { Transaction, coinWithBalance } from '@mysten/sui/transactions';
 import { bcs } from '@mysten/sui/bcs';
-import { EXPLORER, HOUSE, MIN_BET, MIST, PACKAGE } from './config';
+import { EXPLORER, HOUSE, LATEST, MIN_BET, MIST, PACKAGE } from './config';
 import { requestTestSui } from './faucet';
 import { BetBcs, loadFeed, type FeedItem } from './feed';
 import { CoinStage } from './games/Coin';
@@ -12,13 +12,20 @@ import { CrashStage } from './games/Crash';
 import type { Outcome, Phase } from './games/types';
 import { isMuted, setMuted, sfx } from './sound';
 import { confetti } from './fx';
+import { AtlasSlot } from './slots/AtlasSlot';
+import { SYM_IMG as ATLAS_IMG } from './slots/atlasArt';
+import type { SlotCtx } from './slots/slotKit';
+import './slots/slots.css';
 
-type Game = 'coin' | 'dice' | 'crash';
+type Game = 'coin' | 'dice' | 'crash' | 'atlas';
+const SLOTS: Game[] = ['atlas'];
 const GAMES: { id: Game; name: string; tag: string }[] = [
   { id: 'coin', name: 'Монетка', tag: 'x1.96 · шанс 50%' },
   { id: 'dice', name: 'Кости', tag: 'до x98' },
   { id: 'crash', name: 'Краш', tag: 'до x100' },
+  { id: 'atlas', name: 'Звёздный атлас', tag: 'слот · до 5000×' },
 ];
+const FEED_NAME: Record<number, string> = { 0: 'Монетка', 1: 'Кости', 2: 'Краш', 10: 'Звёздный атлас' };
 
 const HouseBcs = bcs.struct('House', {
   id: bcs.Address, bank: bcs.u64(), max_bet: bcs.u64(), paused: bcs.bool(), bets: bcs.u64(), wagered: bcs.u64(), paid_out: bcs.u64(),
@@ -31,10 +38,11 @@ const sui = (mist: number) => mist / MIST;
 const fmt = (v: number, d = 3) => v.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const resultText = (b: { game: number; result: number }) =>
-  b.game === 0 ? (b.result === 0 ? 'Орёл' : 'Решка') : b.game === 1 ? String(b.result) : `${(b.result / 100).toFixed(2)}×`;
+  b.game >= 10 ? (b.result ? 'фриспины' : 'вращение') : b.game === 0 ? (b.result === 0 ? 'Орёл' : 'Решка') : b.game === 1 ? String(b.result) : `${(b.result / 100).toFixed(2)}×`;
 const multText = (b: { bet: number; payout: number; won: boolean }) => (b.won ? `${(b.payout / b.bet).toFixed(2)}×` : '0.00×');
 
 function GameArt({ id }: { id: Game }) {
+  if (id === 'atlas') return <img className="slot-art" src={ATLAS_IMG[9]} alt="" />;
   if (id === 'coin')
     return (
       <svg viewBox="0 0 120 80" aria-hidden="true">
@@ -75,7 +83,7 @@ export default function App() {
   const [balance, setBalance] = useState<number | null>(null);
   const [game, setGame] = useState<Game>(() => {
     const h = location.hash.slice(1);
-    return h === 'dice' || h === 'crash' ? h : 'coin';
+    return h === 'dice' || h === 'crash' || h === 'atlas' ? h : 'coin';
   });
   const [amount, setAmount] = useState('0.1');
   const [side, setSide] = useState(0);
@@ -194,6 +202,31 @@ export default function App() {
     }
   }
 
+  const slotCtx: SlotCtx = {
+    connected: !!account,
+    connect: <ConnectButton />,
+    bankMist: house?.bank ?? null,
+    houseMaxBetMist: house?.maxBet ?? null,
+    paused: !!house?.paused,
+    explorer: EXPLORER,
+    demo: (new URLSearchParams(location.search).get('demo') ?? null) === null ? '' : new URLSearchParams(location.search).get('demo') === 'fs' ? 'fs' : 'on',
+    async run(fn, betMist, event) {
+      const tx = new Transaction();
+      tx.setGasBudget(20_000_000);
+      tx.moveCall({ target: `${LATEST}::${fn}`, arguments: [tx.object(HOUSE), tx.object.random(), coinWithBalance({ balance: betMist })] });
+      const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
+      if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
+      const digest = res.Transaction.digest;
+      const full = await client.core.waitForTransaction({ digest, include: { events: true } });
+      const ev = (full.Transaction?.events || []).find((e) => e.eventType.endsWith(`::${event}`));
+      if (!ev) throw new Error('Нет результата в транзакции');
+      loadBalance().catch(() => {});
+      return { digest, bcs: ev.bcs };
+    },
+    after: () => { loadHouse().catch(() => {}); loadBalance().catch(() => {}); refreshFeed(); },
+  };
+  const isSlot = SLOTS.includes(game);
+
   const recentRolls = history.filter((b) => b.game === 1).map((b) => ({ v: b.result, won: b.won }));
   const feedRows = (feedTab === 'mine' ? feed.filter((f) => f.player === account?.address) : feed).slice(0, 15);
   const canPlay = !!account && valid && !busy && phase === 'idle' && !house?.paused;
@@ -241,6 +274,11 @@ export default function App() {
           ))}
         </nav>
 
+        {isSlot ? (
+          <section className="table slot-table">
+            {game === 'atlas' && <AtlasSlot ctx={slotCtx} />}
+          </section>
+        ) : (
         <section className="table">
           <div className="stage-wrap">
             {game === 'coin' && <CoinStage phase={phase} outcome={outcome} side={side} onDone={onDone} />}
@@ -317,6 +355,7 @@ export default function App() {
             {error && <p className="err-text">{error}</p>}
           </div>
         </section>
+        )}
 
         <section className="feed">
           <div className="feed-head">
@@ -333,12 +372,12 @@ export default function App() {
               <tbody>
                 {feedRows.map((f) => (
                   <tr key={f.id} className={f.player === account?.address ? 'me' : ''}>
-                    <td>{GAMES[f.game]?.name}</td>
+                    <td>{FEED_NAME[f.game]}</td>
                     <td>{short(f.player)}</td>
                     <td>{fmt(sui(f.bet), 3)}</td>
                     <td><a href={`${EXPLORER}/tx/${f.digest}`} target="_blank" rel="noreferrer">{resultText(f)}</a></td>
                     <td className={f.won ? 'win' : 'lose'}>{multText(f)}</td>
-                    <td className={f.won ? 'win' : 'lose'}>{f.won ? `+${fmt(sui(f.payout - f.bet), 3)}` : `−${fmt(sui(f.bet), 3)}`}</td>
+                    <td className={f.payout > f.bet ? 'win' : 'lose'}>{f.payout > f.bet ? `+${fmt(sui(f.payout - f.bet), 3)}` : `−${fmt(sui(f.bet - f.payout), 3)}`}</td>
                   </tr>
                 ))}
                 {!feedRows.length && <tr><td colSpan={6} className="empty">Пока нет ставок</td></tr>}
@@ -352,7 +391,7 @@ export default function App() {
             <div className="stat"><span>Банк казино</span><b>{house ? fmt(sui(house.bank), 2) : '…'} SUI</b></div>
             <div className="stat"><span>Ставок сыграно</span><b>{house ? fmt(house.bets, 0) : '…'}</b></div>
             <div className="stat"><span>Оборот</span><b>{house ? fmt(sui(house.wagered), 1) : '…'} SUI</b></div>
-            <div className="stat"><span>Преимущество казино</span><b>2%</b></div>
+            <div className="stat"><span>Преимущество казино</span><b>{isSlot ? '3,7%' : '2%'}</b></div>
           </div>
           <details className="about">
             <summary>Как играть и почему это честно</summary>

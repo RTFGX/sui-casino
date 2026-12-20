@@ -8,6 +8,8 @@ import { registerSuiSnapWallet } from '@kunalabs-io/sui-snap-wallet';
 registerSuiSnapWallet();
 
 export const PACKAGE = '0x3bc2d2f9be4ad2be8cb72e5c31a127d452bbb4756ba95995c10a7361f3ea4820';
+/** Latest upgraded package: new modules (slots) live here; their event types use this id. */
+export const LATEST = '0x621fb1fe4078bbd3d9d484dc2a2ca92c397497b8aefd37c99e2eaee7d858344b';
 export const HOUSE = '0xcb79f556c5cdc94a229204a30d6055f8463282295a620434464f8bf1e4ea4a72';
 export const EXPLORER = 'https://suiscan.xyz/testnet';
 export const MIST = 1_000_000_000;

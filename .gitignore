@@ -3,3 +3,6 @@ dist/
 build/
 *.keystore
 casino/build/
+tools/slots/exactbook
+deploy/bytecode.json
+node_modules
