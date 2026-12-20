@@ -18,6 +18,10 @@ const MAX_BET: u64 = 100_000_000;
 const MAX_WIN_X: u64 = 5000;
 const FREE_SPINS: u64 = 10;
 const MAX_FREE: u64 = 50;
+/// Bonus buy price: 57.5x the base bet.
+const BUY_PRICE_X10: u64 = 575;
+const BUY_MIN_CAP_X: u64 = 35;
+const EBadBet: u64 = 10;
 
 /// Reel strips, 5 x 38, symbols: 0..4 = 10 J Q K A, 5 hourglass, 6 astrolabe,
 /// 7 owl, 8 astronomer, 9 atlas (wild + scatter).
@@ -53,17 +57,9 @@ entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContex
     let mut free_stops = vector[];
     if (books >= 3) {
         special = g.generate_u8_in_range(0, 8);
-        let mut left = FREE_SPINS;
-        let mut done = 0;
-        while (left > 0) {
-            left = left - 1;
-            done = done + 1;
-            let s = draw(&mut g);
-            let (u, b) = eval(&t, &s, special);
-            units = units + u;
-            free_stops.append(s);
-            if (b >= 3 && done + left + FREE_SPINS <= MAX_FREE) left = left + FREE_SPINS;
-        };
+        let (u, f) = free_spins(&mut g, &t, special);
+        units = units + u;
+        free_stops = f;
     };
     let full = ((amount as u128) * (units as u128) / 10) as u64;
     let mut payout = full;
@@ -80,6 +76,45 @@ entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContex
         payout,
         capped: payout < full,
     });
+}
+
+/// Bonus buy: pay BUY_PRICE_X10 / 10 times `bet` and get the 10 free spins
+/// straight away (random expanding symbol, retriggers as usual). `bet` is
+/// the base bet the wins are paid on. The event has empty `stops`.
+/// Bonus EV is 55.42x bet (exact), so RTP 96.4% at 57.5x.
+entry fun buy_bonus(house: &mut House, r: &Random, payment: Coin<SUI>, bet: u64, ctx: &mut TxContext) {
+    assert!(bet >= 10_000_000 && bet <= MAX_BET, EBadBet);
+    assert!(payment.value() == bet * BUY_PRICE_X10 / 10, EBadBet);
+    // the bank cap must cover at least 2000x the base bet (~35 prices)
+    let (paid, cap) = casino::slot_open_x(house, payment, MAX_BET * BUY_PRICE_X10 / 10, BUY_MIN_CAP_X);
+    let mut g = new_generator(r, ctx);
+    let t = tables();
+    let special = g.generate_u8_in_range(0, 8);
+    let (units, free_stops) = free_spins(&mut g, &t, special);
+    let full = ((bet as u128) * (units as u128) / 10) as u64;
+    let mut payout = full;
+    if (payout > bet * MAX_WIN_X) payout = bet * MAX_WIN_X;
+    if (payout > cap) payout = cap;
+    casino::slot_pay(house, payout, ctx);
+    event::emit(AtlasSpin { player: ctx.sender(), bet: paid, stops: vector[], special, free_stops, units, payout, capped: payout < full });
+}
+
+/// 10 free spins with an expanding `special`, +10 on 3+ Atlases (max 50).
+fun free_spins(g: &mut RandomGenerator, t: &Tables, special: u8): (u64, vector<u8>) {
+    let mut units = 0;
+    let mut free_stops = vector[];
+    let mut left = FREE_SPINS;
+    let mut done = 0;
+    while (left > 0) {
+        left = left - 1;
+        done = done + 1;
+        let s = draw(g);
+        let (u, b) = eval(t, &s, special);
+        units = units + u;
+        free_stops.append(s);
+        if (b >= 3 && done + left + FREE_SPINS <= MAX_FREE) left = left + FREE_SPINS;
+    };
+    (units, free_stops)
 }
 
 fun draw(g: &mut RandomGenerator): vector<u8> {

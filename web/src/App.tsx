@@ -220,10 +220,10 @@ export default function App() {
     paused: !!house?.paused,
     explorer: EXPLORER,
     demo: (new URLSearchParams(location.search).get('demo') ?? null) === null ? '' : new URLSearchParams(location.search).get('demo') === 'fs' ? 'fs' : 'on',
-    async run(fn, betMist, event) {
+    async run(fn, betMist, event, extraU64) {
       const tx = new Transaction();
       tx.setGasBudget(fn.startsWith('oracle') ? 100_000_000 : 20_000_000);
-      tx.moveCall({ target: `${LATEST}::${fn}`, arguments: [tx.object(HOUSE), tx.object.random(), coinWithBalance({ balance: betMist })] });
+      tx.moveCall({ target: `${LATEST}::${fn}`, arguments: [tx.object(HOUSE), tx.object.random(), coinWithBalance({ balance: betMist }), ...(extraU64 !== undefined ? [tx.pure.u64(extraU64)] : [])] });
       const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
       if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
       const digest = res.Transaction.digest;

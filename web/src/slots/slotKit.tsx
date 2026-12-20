@@ -12,7 +12,7 @@ export type SlotCtx = {
   houseMaxBetMist: number | null;
   paused: boolean;
   /** Signs and executes `${latest}::${fn}(house, random, coin)`; returns the event of type `${module}::${event}`. */
-  run: (fn: string, betMist: bigint, event: string) => Promise<{ digest: string; bcs: Uint8Array }>;
+  run: (fn: string, betMist: bigint, event: string, extraU64?: bigint) => Promise<{ digest: string; bcs: Uint8Array }>;
   after: () => void;
   explorer: string;
   /** Hidden demo mode: rounds are generated locally, nothing is sent on-chain. */

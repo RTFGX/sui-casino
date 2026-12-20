@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Reels, type ReelsHandle } from './Reels';
-import { AtlasBcs, BOOK, demoAtlas, LINES, MAX_BET, MAX_WIN_X, PAY, RTP, SCATTER, STRIPS, evalSpin, freeSchedule, type SpinEval } from './atlasMath';
+import { AtlasBcs, BOOK, BUY_MIN_CAP_X, BUY_PRICE_X10, BUY_RTP, buyPriceMist, demoAtlas, demoAtlasBuy, LINES, MAX_BET, MAX_WIN_X, PAY, RTP, SCATTER, STRIPS, evalSpin, freeSchedule, type SpinEval } from './atlasMath';
 import { LINE_COLORS, SYM_IMG, SYM_NAME } from './atlasArt';
 import { slotSfx } from './slotSound';
+import { sfx } from '../sound';
 import { BigWin, MIST, SlotBar, fmtSui, slotMaxBet, useCountUp, useTimeline, type SlotCtx } from './slotKit';
 
 
@@ -30,6 +31,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
   const [fs, setFs] = useState<{ i: number; total: number; special: number } | null>(null);
   const [big, setBig] = useState<{ amount: number; x: number } | null>(null);
   const [info, setInfo] = useState(false);
+  const [buyAsk, setBuyAsk] = useState(false);
   const [err, setErr] = useState('');
   const [last, setLast] = useState<{ digest: string; payout: number; bet: number; capped: boolean } | null>(null);
   const [cycle, setCycle] = useState<{ e: SpinEval; bet: number } | null>(null);
@@ -102,41 +104,52 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
     return units;
   };
 
-  const spin = async () => {
+  const spin = async (buy = false) => {
     if (spinning || (!ctx.connected && !ctx.demo)) return;
     const betMist = Math.round(bet * MIST);
     setErr(''); setShow(null); setCycle(null); setExpand(null); setLast(null); win.set(0); tl.reset();
     setSpinning(true);
-    slotSfx.spinStart();
-    reels.current!.spin();
+    if (buy) { setAuto(0); sfx.click(); } else { slotSfx.spinStart(); reels.current!.spin(); }
     const t0 = performance.now();
     let ev;
     try {
       const r = ctx.demo
-        ? await new Promise<{ digest: string; bcs: Uint8Array }>((res) => setTimeout(() => res({ digest: 'demo', bcs: demoAtlas(betMist, ctx.demo === 'fs') }), 900))
-        : await ctx.run('star_atlas::spin', BigInt(betMist), 'star_atlas::AtlasSpin');
+        ? await new Promise<{ digest: string; bcs: Uint8Array }>((res) => setTimeout(() => res({ digest: 'demo', bcs: buy ? demoAtlasBuy(betMist) : demoAtlas(betMist, ctx.demo === 'fs') }), 900))
+        : buy
+          ? await ctx.run('star_atlas::buy_bonus', BigInt(buyPriceMist(betMist)), 'star_atlas::AtlasSpin', BigInt(betMist))
+          : await ctx.run('star_atlas::spin', BigInt(betMist), 'star_atlas::AtlasSpin');
       const p = AtlasBcs.parse(r.bcs);
       ev = { digest: r.digest, bet: Number(p.bet), stops: p.stops.map(Number), special: Number(p.special), free: p.free_stops.map(Number), units: Number(p.units), payout: Number(p.payout), capped: p.capped };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setErr(/reject|cancel/i.test(msg) ? 'Подпись отменена.' : /insufficient|balance|gas/i.test(msg) ? 'Недостаточно SUI на ставку и комиссию. Нажмите «Получить SUI» вверху.' : msg);
-      await reels.current!.stop(INITIAL, [0, 60, 120, 180, 240]);
-      slotSfx.spinEnd(); setSpinning(false); setAuto(0);
+      if (!buy) { await reels.current!.stop(INITIAL, [0, 60, 120, 180, 240]); slotSfx.spinEnd(); }
+      setSpinning(false); setAuto(0);
       return;
     }
-    const minSpin = turbo ? 250 : 650;
-    const el = performance.now() - t0;
-    if (el < minSpin) await tl.sleep(minSpin - el);
-    await stopReels(ev.stops, false);
-
-    const e0 = evalSpin(ev.stops);
-    let units = await presentWins(e0, ev.bet, 0);
+    // A bought bonus has no base spin (empty stops); its event `bet` is the price paid.
+    const bought = ev.stops.length === 0;
+    const baseMist = bought ? betMist : ev.bet;
+    let e0: SpinEval | null = null;
+    let units = 0;
+    if (!bought) {
+      const minSpin = turbo ? 250 : 650;
+      const el = performance.now() - t0;
+      if (el < minSpin) await tl.sleep(minSpin - el);
+      await stopReels(ev.stops, false);
+      e0 = evalSpin(ev.stops);
+      units = await presentWins(e0, baseMist, 0);
+    }
 
     if (ev.special !== 255) {
-      // trigger: atlases pulse, intro, the atlas picks the expanding symbol
-      setShow({ cells: new Set(e0.bookCells.map(([r, i]) => key(r, i))), lines: [], dim: true, label: `${e0.books} × Атлас: бесплатные вращения` });
-      slotSfx.trigger();
-      await tl.sleep(1800);
+      if (e0) {
+        // trigger: atlases pulse, intro, the atlas picks the expanding symbol
+        setShow({ cells: new Set(e0.bookCells.map(([r, i]) => key(r, i))), lines: [], dim: true, label: `${e0.books} × Атлас: бесплатные вращения` });
+        slotSfx.trigger();
+        await tl.sleep(1800);
+      } else {
+        slotSfx.trigger();
+      }
       setShow(null);
       setOverlay({ kind: 'fs-intro', count: 10 });
       await tl.sleep(2000);
@@ -164,17 +177,17 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
         await tl.sleep(turbo ? 250 : 520);
         await stopReels(s.stops, true);
         const base = { ...s.e, expand: null, units: s.e.units - (s.e.expand?.pay ?? 0) };
-        units = await presentWins(base, ev.bet, units);
+        units = await presentWins(base, baseMist, units);
         if (s.e.expand) {
           setShow(null);
           slotSfx.expand();
           setExpand({ sym: ev.special, reels: s.e.expand.reels });
           await tl.sleep(900);
           setShow({ cells: new Set(), lines: [...LINES.keys()], dim: false,
-            label: `${s.e.expand.reels.length} × ${SYM_NAME[ev.special]} на всех линиях: ${fmtSui((s.e.expand.pay * ev.bet) / 10 / MIST, 4)} SUI` });
+            label: `${s.e.expand.reels.length} × ${SYM_NAME[ev.special]} на всех линиях: ${fmtSui((s.e.expand.pay * baseMist) / 10 / MIST, 4)} SUI` });
           slotSfx.smallWin();
           units += s.e.expand.pay;
-          await win.to((units * ev.bet) / 10 / MIST, 900);
+          await win.to((units * baseMist) / 10 / MIST, 900);
           await tl.sleep(1000);
           setExpand(null);
         }
@@ -193,16 +206,16 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
       await tl.sleep(2600);
       setOverlay(null);
       setFs(null);
-      reels.current!.set(ev.stops);
+      if (!bought) reels.current!.set(ev.stops);
     }
 
     win.set(ev.payout / MIST);
-    const x = ev.payout / ev.bet;
-    if (x >= 15) {
+    const x = ev.payout / baseMist;
+    if (bought ? ev.payout >= 2 * ev.bet : x >= 15) {
       await new Promise<void>((res) => { bigDone.current = res; setBig({ amount: ev.payout / MIST, x }); });
     }
     setLast({ digest: ev.digest, payout: ev.payout, bet: ev.bet, capped: ev.capped });
-    if (ev.special === 255) setCycle({ e: e0, bet: ev.bet / MIST });
+    if (e0 && ev.special === 255) setCycle({ e: e0, bet: baseMist / MIST });
     setSpinning(false);
     ctx.after();
     if (autoRef.current > 0) setAuto((a) => a - 1);
@@ -215,6 +228,11 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
 
   const canSpin = (ctx.connected || !!ctx.demo) && !spinning && !ctx.paused && bet <= maxBet + 1e-9 && bet >= 0.01;
   const lineWin = (sym: number, n: number) => (PAY[sym][n] * bet) / 10;
+  const price = (bet * BUY_PRICE_X10) / 10;
+  // contract: 10% of the bank must cover 35x the price (keeps the bonus near its full RTP)
+  const buyBankOk = ctx.bankMist === null || ctx.bankMist / 10 >= BUY_MIN_CAP_X * price * MIST || !!ctx.demo;
+  const canBuy = canSpin && buyBankOk && bet <= MAX_BET + 1e-9;
+  const bankForBuy = (BUY_MIN_CAP_X * price * 10);
 
   return (
     <div className="slot atlas">
@@ -276,12 +294,31 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
             <h3 className="glow">{fmtSui(overlay.amount, 4)} SUI</h3>
           </div>
         )}
+        {buyAsk && (
+          <div className="slot-ov ask" onClick={(e) => e.stopPropagation()}>
+            <img className="ov-book" src={SYM_IMG[BOOK]} alt="" />
+            <h3>Купить 10 бесплатных вращений за {fmtSui(price, 3)} SUI?</h3>
+            <p>Ставка в бонусе {fmtSui(bet, 3)} SUI. Цена 57,5× ставки, средняя отдача бонуса {fmtSui(BUY_RTP, 1)}%.</p>
+            <div className="ask-btns">
+              <button className="ghost" onClick={() => setBuyAsk(false)}>Отмена</button>
+              <button className="primary" onClick={() => { setBuyAsk(false); spin(true); }}>Купить</button>
+            </div>
+          </div>
+        )}
         {big && <BigWin amount={big.amount} x={big.x} onClose={() => { setBig(null); bigDone.current?.(); }} />}
       </div>
 
       <SlotBar bet={bet} setBet={setBet} maxBet={maxBet} win={win.val} winNote={last?.capped ? 'лимит' : undefined}
         canSpin={canSpin} spinning={spinning} onSpin={() => (spinning ? tl.skip() : spin())} turbo={turbo} setTurbo={setTurbo}
         auto={auto} setAuto={setAuto} onInfo={() => setInfo(true)} connected={ctx.connected || !!ctx.demo} connect={ctx.connect} />
+      {(ctx.connected || !!ctx.demo) && (
+        <div className="slot-buy">
+          <button className="sb-buy" disabled={!canBuy} onClick={() => setBuyAsk(true)}>
+            Купить бонус <b>{fmtSui(price, 3)} SUI</b>
+          </button>
+          <span className="hint">{buyBankOk ? `10 бесплатных вращений сразу, цена 57,5× ставки, RTP ${fmtSui(BUY_RTP, 1)}%` : `Покупка откроется, когда банк казино вырастет до ${fmtSui(Math.ceil(bankForBuy), 0)} SUI. Уменьшите ставку.`}</span>
+        </div>
+      )}
       {err && <p className="err-text slot-err">{err}</p>}
       {maxBet < 0.01 && <p className="hint slot-err">Банк казино сейчас слишком мал для этого слота.</p>}
 
@@ -314,6 +351,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
               ))}
             </svg>
             <p className="pt-foot">Выплаты на линии идут слева направо. Теоретический возврат игроку (RTP) {RTP}%, рассчитан полным перебором всех положений барабанов. Максимальный выигрыш за раунд {MAX_WIN_X}× ставки, но не больше 10% банка казино. Весь раунд, включая бесплатные вращения, решается одной транзакцией со случайным числом Sui.</p>
+            <p className="pt-foot">Покупка бонуса: 10 бесплатных вращений сразу за 57,5× ставки, с тем же выбором особого символа и теми же повторами. Средний бонус приносит 55,42× ставки, отдача покупки {fmtSui(BUY_RTP, 1)}%. Покупка доступна, когда 10% банка не меньше 35 цен покупки, чтобы лимит выигрыша почти не срезал отдачу.</p>
           </div>
         </div>
       )}

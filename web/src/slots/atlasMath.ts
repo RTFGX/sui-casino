@@ -82,6 +82,27 @@ export function freeSchedule(free: number[][], special: number) {
 }
 
 /** Local round for the hidden demo mode (?demo, ?demo=fs). Same rules as the contract. */
+/** Bonus buy: price = bet * 57.5; the contract needs 10% of the bank >= 35 x price. Bonus RTP 96.4% (55.42x / 57.5x). */
+export const BUY_PRICE_X10 = 575, BUY_MIN_CAP_X = 35, BUY_RTP = 96.4;
+export const buyPriceMist = (betMist: number) => Math.floor((betMist * BUY_PRICE_X10) / 10);
+
+/** Demo round of a bought bonus: no base spin, empty stops (as on-chain). */
+export function demoAtlasBuy(betMist: number) {
+  const rnd = () => [0, 1, 2, 3, 4].map(() => Math.floor(Math.random() * L));
+  const special = Math.floor(Math.random() * 9);
+  const free: number[] = [];
+  let units = 0, left = 10, done = 0;
+  while (left > 0) {
+    left--; done++;
+    const s = rnd(); free.push(...s);
+    const e = evalSpin(s, special); units += e.units;
+    if (e.books >= 3 && done + left + 10 <= 50) left += 10;
+  }
+  const full = Math.floor((betMist * units) / 10);
+  const payout = Math.min(full, betMist * MAX_WIN_X);
+  return AtlasBcs.serialize({ player: '0x0', bet: BigInt(buyPriceMist(betMist)), stops: [], special, free_stops: free, units: BigInt(units), payout: BigInt(payout), capped: payout < full }).toBytes();
+}
+
 export function demoAtlas(betMist: number, forceFs: boolean) {
   const rnd = () => [0, 1, 2, 3, 4].map(() => Math.floor(Math.random() * L));
   let stops = rnd();

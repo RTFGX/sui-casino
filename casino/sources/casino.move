@@ -186,6 +186,21 @@ public(package) fun slot_open(house: &mut House, bet: Coin<SUI>, max_bet: u64): 
     (amount, cap)
 }
 
+/// Like `slot_open`, for purchases (bonus buy): the stake may be up to
+/// `max_bet`, and the bank-based cap must be at least `min_cap_x` stakes.
+public(package) fun slot_open_x(house: &mut House, bet: Coin<SUI>, max_bet: u64, min_cap_x: u64): (u64, u64) {
+    assert!(!house.paused, EPaused);
+    let amount = bet.value();
+    assert!(amount >= MIN_BET, EBetTooSmall);
+    assert!(amount <= max_bet, EBetTooLarge);
+    let cap = house.bank.value() / SLOT_RISK_DIVISOR;
+    assert!(cap >= amount * min_cap_x, EInsufficientBank);
+    house.bank.join(bet.into_balance());
+    house.bets = house.bets + 1;
+    house.wagered = house.wagered + amount;
+    (amount, cap)
+}
+
 /// Pays a slot win to the sender.
 #[allow(lint(self_transfer))]
 public(package) fun slot_pay(house: &mut House, payout: u64, ctx: &mut TxContext) {

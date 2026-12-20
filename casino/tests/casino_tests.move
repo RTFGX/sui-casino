@@ -232,3 +232,42 @@ fun oracle_many() {
     };
     s.end();
 }
+
+#[test]
+fun atlas_buy() {
+    let mut s = ts::begin(@0x0);
+    random::create_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    casino::init_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    {
+        let mut h = s.take_shared<House>();
+        casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
+        ts::return_shared(h);
+    };
+    let mut i = 0u64;
+    while (i < 5) {
+        s.next_tx(PLAYER);
+        let mut h = s.take_shared<House>();
+        let r = s.take_shared<Random>();
+        star_atlas::buy_bonus(&mut h, &r, coin::mint_for_testing<SUI>(575_000_000, s.ctx()), 10_000_000, s.ctx());
+        ts::return_shared(h);
+        ts::return_shared(r);
+        i = i + 1;
+    };
+    s.end();
+}
+
+#[test, expected_failure(abort_code = 10, location = star_atlas)]
+fun atlas_buy_wrong_price() {
+    let mut s = ts::begin(@0x0);
+    random::create_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    casino::init_for_testing(s.ctx());
+    s.next_tx(PLAYER);
+    let mut h = s.take_shared<House>();
+    let r = s.take_shared<Random>();
+    casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
+    star_atlas::buy_bonus(&mut h, &r, coin::mint_for_testing<SUI>(100_000_000, s.ctx()), 10_000_000, s.ctx());
+    abort 0
+}

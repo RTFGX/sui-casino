@@ -29,5 +29,5 @@ int main(){
   double fs1=0; for(int sp=0;sp<9;sp++) fs1+=(ex[sp]/n)*10/10.0/9; // expand: pay*10 lines /10 -> x total
   double perSpin=base+fs1; // a free spin = base-like win + expansion
   double fsround=es*perSpin;
-  printf("base %.4f%%  p3 1/%.1f  E[spins] %.3f  fs/round %.2fx  fs RTP %.4f%%  TOTAL %.4f%%  hit %.4f\n",base*100,1/p3,es,fsround,p3*fsround*100,(base+p3*fsround)*100,(double)hit/n);
+  printf("base %.4f%%  p3 1/%.1f  E[spins] %.3f  fs/round %.4fx  fs RTP %.4f%%  TOTAL %.4f%%  hit %.4f\n",base*100,1/p3,es,fsround,p3*fsround*100,(base+p3*fsround)*100,(double)hit/n);
 }
