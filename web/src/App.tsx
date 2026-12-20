@@ -13,19 +13,22 @@ import type { Outcome, Phase } from './games/types';
 import { isMuted, setMuted, sfx } from './sound';
 import { confetti } from './fx';
 import { AtlasSlot } from './slots/AtlasSlot';
+import { PrismSlot } from './slots/PrismSlot';
+import { PRISM_IMG } from './slots/prismArt';
 import { SYM_IMG as ATLAS_IMG } from './slots/atlasArt';
 import type { SlotCtx } from './slots/slotKit';
 import './slots/slots.css';
 
-type Game = 'coin' | 'dice' | 'crash' | 'atlas';
-const SLOTS: Game[] = ['atlas'];
+type Game = 'coin' | 'dice' | 'crash' | 'atlas' | 'prism';
+const SLOTS: Game[] = ['atlas', 'prism'];
 const GAMES: { id: Game; name: string; tag: string }[] = [
   { id: 'coin', name: 'Монетка', tag: 'x1.96 · шанс 50%' },
   { id: 'dice', name: 'Кости', tag: 'до x98' },
   { id: 'crash', name: 'Краш', tag: 'до x100' },
   { id: 'atlas', name: 'Звёздный атлас', tag: 'слот · до 5000×' },
+  { id: 'prism', name: 'Призма', tag: 'слот · повторы' },
 ];
-const FEED_NAME: Record<number, string> = { 0: 'Монетка', 1: 'Кости', 2: 'Краш', 10: 'Звёздный атлас' };
+const FEED_NAME: Record<number, string> = { 0: 'Монетка', 1: 'Кости', 2: 'Краш', 10: 'Звёздный атлас', 11: 'Призма' };
 
 const HouseBcs = bcs.struct('House', {
   id: bcs.Address, bank: bcs.u64(), max_bet: bcs.u64(), paused: bcs.bool(), bets: bcs.u64(), wagered: bcs.u64(), paid_out: bcs.u64(),
@@ -38,11 +41,12 @@ const sui = (mist: number) => mist / MIST;
 const fmt = (v: number, d = 3) => v.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const resultText = (b: { game: number; result: number }) =>
-  b.game >= 10 ? (b.result ? 'фриспины' : 'вращение') : b.game === 0 ? (b.result === 0 ? 'Орёл' : 'Решка') : b.game === 1 ? String(b.result) : `${(b.result / 100).toFixed(2)}×`;
+  b.game >= 10 ? (b.result ? (b.game === 11 ? 'повторы' : 'фриспины') : 'вращение') : b.game === 0 ? (b.result === 0 ? 'Орёл' : 'Решка') : b.game === 1 ? String(b.result) : `${(b.result / 100).toFixed(2)}×`;
 const multText = (b: { bet: number; payout: number; won: boolean }) => (b.won ? `${(b.payout / b.bet).toFixed(2)}×` : '0.00×');
 
 function GameArt({ id }: { id: Game }) {
   if (id === 'atlas') return <img className="slot-art" src={ATLAS_IMG[9]} alt="" />;
+  if (id === 'prism') return <img className="slot-art" src={PRISM_IMG[7]} alt="" />;
   if (id === 'coin')
     return (
       <svg viewBox="0 0 120 80" aria-hidden="true">
@@ -83,7 +87,7 @@ export default function App() {
   const [balance, setBalance] = useState<number | null>(null);
   const [game, setGame] = useState<Game>(() => {
     const h = location.hash.slice(1);
-    return h === 'dice' || h === 'crash' || h === 'atlas' ? h : 'coin';
+    return (['dice', 'crash', 'atlas', 'prism'] as string[]).includes(h) ? (h as Game) : 'coin';
   });
   const [amount, setAmount] = useState('0.1');
   const [side, setSide] = useState(0);
@@ -277,6 +281,7 @@ export default function App() {
         {isSlot ? (
           <section className="table slot-table">
             {game === 'atlas' && <AtlasSlot ctx={slotCtx} />}
+            {game === 'prism' && <PrismSlot ctx={slotCtx} />}
           </section>
         ) : (
         <section className="table">

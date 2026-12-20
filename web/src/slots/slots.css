@@ -125,3 +125,23 @@
 }
 .slot-verify { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: rgba(11,18,32,.7); border: 1px solid var(--line); color: var(--sub); }
 .slot-verify.win { color: #86EFAC; border-color: rgba(34,197,94,.5); }
+
+/* ---------- Prism theme ---------- */
+.prism .slot-stage { background: radial-gradient(120% 80% at 50% 0%, #2A1458 0%, #120B2E 55%, #08061A 100%); }
+.prism-bg { position: absolute; inset: -30%; pointer-events: none; opacity: .35; background: conic-gradient(from 0deg, #FF6BD6, #FFD166, #5EF2C2, #5AA9FF, #B26BFF, #FF6BD6); filter: blur(90px); animation: rays 30s linear infinite; }
+.prism-logo { font: 800 24px Manrope, sans-serif; letter-spacing: .16em; text-transform: uppercase; background: linear-gradient(90deg, #FF9BE6, #FFE29A, #8CF7D5, #9CC8FF, #D3A6FF); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.prism-frame { background: linear-gradient(180deg, #2B1B57, #140E33); box-shadow: inset 0 0 0 2px rgba(196,181,253,.6), inset 0 0 0 5px #0A0718, inset 0 0 0 6px rgba(196,181,253,.25), 0 14px 40px rgba(0,0,0,.55), 0 0 60px rgba(178,107,255,.18); }
+.prism .reels { background: radial-gradient(120% 100% at 50% 0%, #22164A, #0A0820 70%); }
+.prism .reel::before { background: linear-gradient(#0A0820, transparent); } .prism .reel::after { background: linear-gradient(transparent, #0A0820); }
+.prism .win-layer.dim .wl-cell.on { box-shadow: inset 0 0 0 2px #F5D0FE, inset 0 0 22px rgba(232,121,249,.5); }
+.wl-cell.under-wild { background: transparent !important; box-shadow: none !important; }
+.wild-reel { grid-row: 1 / 4; position: relative; display: grid; place-items: center; align-content: center; gap: 4px; overflow: hidden; border-radius: 8px; background: radial-gradient(closest-side, #6D3FC4, #2A1060); box-shadow: inset 0 0 0 2px #E9D5FF, 0 0 30px rgba(232,121,249,.55); animation: wildIn .55s cubic-bezier(.2,1.4,.4,1) both; }
+.wild-reel img { position: relative; width: 82%; filter: drop-shadow(0 0 16px rgba(255,255,255,.8)); animation: wildSpin 6s linear infinite; }
+.wild-reel span { position: relative; font: 800 13px Manrope, sans-serif; letter-spacing: .14em; color: #fff; text-shadow: 0 0 10px rgba(232,121,249,.9); }
+.wr-rays { position: absolute; inset: -50%; background: conic-gradient(from 0deg, rgba(255,107,214,.5), rgba(255,209,102,.5), rgba(94,242,194,.5), rgba(90,169,255,.5), rgba(178,107,255,.5), rgba(255,107,214,.5)); animation: rays 4s linear infinite; opacity: .55; }
+@keyframes wildIn { 0% { transform: scaleY(.33); opacity: .3; filter: brightness(3); } 60% { filter: brightness(1.6); } 100% { transform: scaleY(1); opacity: 1; filter: none; } }
+@keyframes wildSpin { to { transform: rotate(360deg); } }
+.slot-toast { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 5; padding: 6px 16px; border-radius: 999px; font-weight: 800; font-size: 14px; color: #fff; background: linear-gradient(90deg, #DB2777, #7C3AED); box-shadow: 0 6px 24px rgba(124,58,237,.6); animation: popin2 .3s ease-out; white-space: nowrap; }
+@keyframes popin2 { from { transform: translateX(-50%) scale(.6); opacity: 0; } }
+.prism .win-label { background: #1A0F38; border-color: rgba(196,181,253,.7); }
+@media (max-width: 560px) { .prism-logo { font-size: 19px; } .wild-reel span { font-size: 9px; letter-spacing: .06em; } }

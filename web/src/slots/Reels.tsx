@@ -12,9 +12,9 @@ const STOP_T = (STOP_RUN * (3 * C3 - 2 * C1)) / SPEED; // initial ease speed == 
 type R = { p: number; mode: 'idle' | 'spin' | 'stop'; v: number; t0: number; from: number; to: number; land?: () => void; landed?: boolean; done?: () => void };
 
 export type ReelsHandle = {
-  spin: (stagger?: number) => void;
+  spin: (stagger?: number, only?: boolean[]) => void;
   /** Stops reel i after delays[i] ms (from now). onLand fires when each reel hits its stop. */
-  stop: (stops: number[], delays: number[], onLand?: (i: number) => void) => Promise<void>;
+  stop: (stops: number[], delays: number[], onLand?: (i: number) => void, only?: boolean[]) => Promise<void>;
   set: (stops: number[]) => void;
 };
 
@@ -59,16 +59,18 @@ export const Reels = forwardRef<ReelsHandle, { strips: number[][]; img: string[]
     useEffect(() => { st.current.forEach((_, i) => draw(i)); return () => cancelAnimationFrame(raf.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     useImperativeHandle(ref, () => ({
-      spin(stagger = 70) {
+      spin(stagger = 70, only) {
         st.current.forEach((r, i) => {
+          if (only && !only[i]) return;
           setTimeout(() => {
             // tiny wind-up: nudge the reel back before it accelerates
             r.mode = 'spin'; r.v = -SPEED * 0.25; r.t0 = performance.now(); kick();
           }, i * stagger);
         });
       },
-      stop(stops, delays, onLand) {
+      stop(stops, delays, onLand, only) {
         return Promise.all(stops.map((s, i) => new Promise<void>((done) => {
+          if (only && !only[i]) return done();
           setTimeout(() => {
             const r = st.current[i];
             r.mode = 'stop'; r.t0 = performance.now(); r.landed = false;

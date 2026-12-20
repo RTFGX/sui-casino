@@ -1,7 +1,8 @@
 import { bcs } from '@mysten/sui/bcs';
 import type { ClientWithCoreApi } from '@mysten/sui/client';
-import { LATEST, PACKAGE } from './config';
+import { ATLAS_PKG, PACKAGE, PRISM_PKG } from './config';
 import { AtlasBcs } from './slots/atlasMath';
+import { PrismBcs } from './slots/prismMath';
 
 export const BetBcs = bcs.struct('BetSettled', {
   game: bcs.u8(), player: bcs.Address, bet: bcs.u64(), choice: bcs.u64(), result: bcs.u64(), won: bcs.bool(), payout: bcs.u64(),
@@ -11,7 +12,8 @@ export type FeedItem = { id: string; cp: number; game: number; player: string; b
 
 type SlotFeed = { game: number; type: string; parse: (b: Uint8Array) => { player: string; bet: number; payout: number; bonus: boolean } };
 export const SLOT_FEEDS: SlotFeed[] = [
-  { game: 10, type: `${LATEST}::star_atlas::AtlasSpin`, parse: (b) => { const p = AtlasBcs.parse(b); return { player: p.player, bet: Number(p.bet), payout: Number(p.payout), bonus: p.special !== 255 }; } },
+  { game: 10, type: `${ATLAS_PKG}::star_atlas::AtlasSpin`, parse: (b) => { const p = AtlasBcs.parse(b); return { player: p.player, bet: Number(p.bet), payout: Number(p.payout), bonus: p.special !== 255 }; } },
+  { game: 11, type: `${PRISM_PKG}::prism::PrismSpin`, parse: (b) => { const p = PrismBcs.parse(b); return { player: p.player, bet: Number(p.bet), payout: Number(p.payout), bonus: p.respins.length > 0 }; } },
 ];
 
 let startCp: string | null = null;
