@@ -78,6 +78,7 @@ export function PrismSlot({ ctx }: { ctx: SlotCtx }) {
       const moving = [0, 1, 2, 3, 4].map((r) => !((s.held >> r) & 1));
       if (k > 0) {
         setShow(null);
+        tl.reset(); // a tap hurries only the current step
         setToast(`Повторное вращение ${k}`);
         slotSfx.retrigger();
         await tl.sleep(700);

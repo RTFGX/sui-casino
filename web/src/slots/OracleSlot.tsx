@@ -162,6 +162,7 @@ export function OracleSlot({ ctx }: { ctx: SlotCtx }) {
       for (let k = 1; k < round.spins.length; k++) {
         const sp = round.spins[k];
         left--; done++;
+        tl.reset(); // a tap hurries only the current step
         const before = round.spins[k - 1].totalMult;
         setHud({ fs: { i: k, total: shownTotal }, mult: before });
         await dropBoard(sp.first);
