@@ -82,8 +82,8 @@ export function freeSchedule(free: number[][], special: number) {
 }
 
 /** Local round for the hidden demo mode (?demo, ?demo=fs). Same rules as the contract. */
-/** Bonus buy: price = bet * 57.5; the contract needs 10% of the bank >= 35 x price. Bonus RTP 96.4% (55.42x / 57.5x). */
-export const BUY_PRICE_X10 = 575, BUY_MIN_CAP_X = 35, BUY_RTP = 96.4;
+/** Bonus buy: price = bet * 57.5; the contract needs 10% of the bank >= 15 x price. Bonus RTP 96.4% uncapped (55.42x / 57.5x). */
+export const BUY_PRICE_X10 = 575, BUY_MIN_CAP_X = 15, BUY_RTP = 96.4;
 export const buyPriceMist = (betMist: number) => Math.floor((betMist * BUY_PRICE_X10) / 10);
 
 /** Demo round of a bought bonus: no base spin, empty stops (as on-chain). */
