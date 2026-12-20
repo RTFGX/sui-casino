@@ -1,0 +1,22 @@
+// Merges the admin's SUI coin objects (faucet leaves many small ones) into the largest one.
+import { SuiGrpcClient } from '@mysten/sui/grpc';
+import { Transaction } from '@mysten/sui/transactions';
+import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
+import fs from 'fs';
+const ks = JSON.parse(fs.readFileSync(process.env.HOME + '/.sui/sui_config/sui.keystore'));
+const kp = Ed25519Keypair.fromSecretKey(Buffer.from(ks[0], 'base64').subarray(1));
+const client = new SuiGrpcClient({ network: 'testnet', baseUrl: 'https://fullnode.testnet.sui.io:443' });
+const owner = kp.toSuiAddress();
+let coins = [], cursor = null;
+do { const r = await client.core.listCoins({ owner, cursor, limit: 200 }); coins.push(...r.objects); cursor = r.hasNextPage ? r.cursor : null; } while (cursor);
+coins.sort((a, b) => Number(BigInt(b.balance) - BigInt(a.balance)));
+console.log('coins', coins.length);
+if (coins.length < 2) process.exit(0);
+const [main, ...rest] = coins;
+const tx = new Transaction();
+tx.setGasPayment([{ objectId: main.objectId, version: main.version, digest: main.digest }]);
+tx.setGasBudget(50_000_000);
+tx.mergeCoins(tx.gas, rest.slice(0, 250).map((c) => tx.object(c.objectId)));
+const r = await client.signAndExecuteTransaction({ transaction: tx, signer: kp, include: { effects: true } });
+const t = r.Transaction || r.FailedTransaction;
+console.log('merge', t.digest, t.status.success, t.status.error?.message || '');

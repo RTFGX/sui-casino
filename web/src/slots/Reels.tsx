@@ -23,6 +23,8 @@ export const Reels = forwardRef<ReelsHandle, { strips: number[][]; img: string[]
     const tapes = useRef<(HTMLDivElement | null)[]>([]);
     const st = useRef<R[]>(initial.map((p) => ({ p, mode: 'idle', v: 0, t0: 0, from: p, to: p })));
     const raf = useRef(0);
+    // pending staggered starts; a stop cancels them so a reel can't start after it was stopped
+    const startT = useRef<(ReturnType<typeof setTimeout> | undefined)[]>([]);
 
     const draw = (i: number) => {
       const el = tapes.current[i];
@@ -62,7 +64,9 @@ export const Reels = forwardRef<ReelsHandle, { strips: number[][]; img: string[]
       spin(stagger = 70, only) {
         st.current.forEach((r, i) => {
           if (only && !only[i]) return;
-          setTimeout(() => {
+          clearTimeout(startT.current[i]);
+          startT.current[i] = setTimeout(() => {
+            startT.current[i] = undefined;
             // tiny wind-up: nudge the reel back before it accelerates
             r.mode = 'spin'; r.v = -SPEED * 0.25; r.t0 = performance.now(); kick();
           }, i * stagger);
@@ -71,7 +75,9 @@ export const Reels = forwardRef<ReelsHandle, { strips: number[][]; img: string[]
       stop(stops, delays, onLand, only) {
         return Promise.all(stops.map((s, i) => new Promise<void>((done) => {
           if (only && !only[i]) return done();
+          clearTimeout(startT.current[i]); startT.current[i] = undefined;
           setTimeout(() => {
+            clearTimeout(startT.current[i]); startT.current[i] = undefined;
             const r = st.current[i];
             r.mode = 'stop'; r.t0 = performance.now(); r.landed = false;
             r.to = s; r.from = s + STOP_RUN; // jump while blurred, then ease exactly onto the stop
