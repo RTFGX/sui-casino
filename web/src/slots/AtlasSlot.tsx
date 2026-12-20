@@ -3,7 +3,7 @@ import { Reels, type ReelsHandle } from './Reels';
 import { AtlasBcs, BOOK, BUY_MIN_CAP_X, BUY_PRICE_X10, BUY_RTP, buyPriceMist, demoAtlas, demoAtlasBuy, LINES, MAX_BET, MAX_WIN_X, PAY, RTP, SCATTER, STRIPS, evalSpin, freeSchedule, type SpinEval } from './atlasMath';
 import { LINE_COLORS, SYM_IMG, SYM_NAME } from './atlasArt';
 import { slotSfx } from './slotSound';
-import { sfx } from '../sound';
+import { confetti } from '../fx';
 import { BigWin, MIST, SlotBar, fmtSui, slotMaxBet, useCountUp, useTimeline, type SlotCtx } from './slotKit';
 
 
@@ -16,6 +16,14 @@ type Overlay =
   | null;
 
 const key = (r: number, i: number) => `${r}:${i}`;
+/** Random screen with exactly 3 atlases and no line wins, shown when a bonus is bought. */
+function triggerScreen() {
+  for (;;) {
+    const s = [0, 1, 2, 3, 4].map(() => Math.floor(Math.random() * 38));
+    const e = evalSpin(s);
+    if (e.books === 3 && e.lines.length === 0) return s;
+  }
+}
 const INITIAL = [3, 17, 25, 9, 31];
 
 export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
@@ -26,6 +34,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
   const [auto, setAuto] = useState(0);
   const [show, setShow] = useState<Show>(null);
   const [expand, setExpand] = useState<{ sym: number; reels: number[] } | null>(null);
+  const [hype, setHype] = useState<{ n: number; sym: number } | null>(null);
   const [tension, setTension] = useState<boolean[]>([false, false, false, false, false]);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [fs, setFs] = useState<{ i: number; total: number; special: number } | null>(null);
@@ -109,7 +118,8 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
     const betMist = Math.round(bet * MIST);
     setErr(''); setShow(null); setCycle(null); setExpand(null); setLast(null); win.set(0); tl.reset();
     setSpinning(true);
-    if (buy) { setAuto(0); sfx.click(); } else { slotSfx.spinStart(); reels.current!.spin(); }
+    if (buy) setAuto(0);
+    slotSfx.spinStart(); reels.current!.spin();
     const t0 = performance.now();
     let ev;
     try {
@@ -123,7 +133,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setErr(/reject|cancel/i.test(msg) ? 'Подпись отменена.' : /insufficient|balance|gas/i.test(msg) ? 'Недостаточно SUI на ставку и комиссию. Нажмите «Получить SUI» вверху.' : msg);
-      if (!buy) { await reels.current!.stop(INITIAL, [0, 60, 120, 180, 240]); slotSfx.spinEnd(); }
+      await reels.current!.stop(INITIAL, [0, 60, 120, 180, 240]); slotSfx.spinEnd();
       setSpinning(false); setAuto(0);
       return;
     }
@@ -132,25 +142,22 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
     const baseMist = bought ? betMist : ev.bet;
     let e0: SpinEval | null = null;
     let units = 0;
-    if (!bought) {
-      const minSpin = turbo ? 250 : 650;
-      const el = performance.now() - t0;
-      if (el < minSpin) await tl.sleep(minSpin - el);
-      await stopReels(ev.stops, false);
-      e0 = evalSpin(ev.stops);
-      units = await presentWins(e0, baseMist, 0);
-    }
+    const minSpin = turbo ? 250 : 650;
+    const el = performance.now() - t0;
+    if (el < minSpin) await tl.sleep(minSpin - el);
+    // a bought bonus lands on a show-only screen with three atlases (it pays nothing)
+    const shown = bought ? triggerScreen() : ev.stops;
+    await stopReels(shown, false);
+    const eShown = evalSpin(shown);
+    if (!bought) { e0 = eShown; units = await presentWins(e0, baseMist, 0); }
 
     if (ev.special !== 255) {
-      if (e0) {
-        // trigger: atlases pulse, intro, the atlas picks the expanding symbol
-        setShow({ cells: new Set(e0.bookCells.map(([r, i]) => key(r, i))), lines: [], dim: true, label: `${e0.books} × Атлас: бесплатные вращения` });
-        slotSfx.trigger();
-        await tl.sleep(1800);
-      } else {
-        slotSfx.trigger();
-      }
+      // trigger: atlases pulse, intro, the atlas picks the expanding symbol
+      setShow({ cells: new Set(eShown.bookCells.map(([r, i]) => key(r, i))), lines: [], dim: true, label: `${eShown.books} × Атлас: бесплатные вращения` });
+      slotSfx.trigger();
+      await tl.sleep(1800);
       setShow(null);
+      tl.reset(); // a tap hurries only the current step, not the whole bonus
       setOverlay({ kind: 'fs-intro', count: 10 });
       await tl.sleep(2000);
       const order = [...Array(9).keys()];
@@ -172,16 +179,26 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
         const s = sched[k];
         setFs({ i: k + 1, total: shownTotal, special: ev.special });
         setShow(null); setExpand(null);
+        tl.reset(); // every free spin runs at the normal speed, as a base spin does
         slotSfx.spinStart();
-        reels.current!.spin(40);
-        await tl.sleep(turbo ? 250 : 520);
-        await stopReels(s.stops, true);
+        reels.current!.spin();
+        await tl.sleep(turbo ? 250 : 650);
+        await stopReels(s.stops, false);
         const base = { ...s.e, expand: null, units: s.e.units - (s.e.expand?.pay ?? 0) };
         units = await presentWins(base, baseMist, units);
         if (s.e.expand) {
           setShow(null);
-          slotSfx.expand();
+          const n = s.e.expand.reels.length;
+          // 4 and 5 expanded reels get their own sound and celebration
+          if (n >= 5) slotSfx.expand5(); else if (n === 4) slotSfx.expand4(); else slotSfx.expand();
           setExpand({ sym: ev.special, reels: s.e.expand.reels });
+          if (n >= 4) {
+            await tl.sleep(450);
+            setHype({ n, sym: ev.special });
+            if (n >= 5) confetti(0.5, 0.35, 220);
+            await tl.sleep(n >= 5 ? 2600 : 1500);
+            setHype(null);
+          }
           await tl.sleep(900);
           setShow({ cells: new Set(), lines: [...LINES.keys()], dim: false,
             label: `${s.e.expand.reels.length} × ${SYM_NAME[ev.special]} на всех линиях: ${fmtSui((s.e.expand.pay * baseMist) / 10 / MIST, 4)} SUI` });
@@ -206,7 +223,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
       await tl.sleep(2600);
       setOverlay(null);
       setFs(null);
-      if (!bought) reels.current!.set(ev.stops);
+      reels.current!.set(shown);
     }
 
     win.set(ev.payout / MIST);
@@ -249,7 +266,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
             </a>
           ) : <span className="slot-sub">10 линий · Атлас заменяет любой символ</span>}
         </div>
-        <div className="reel-frame">
+        <div className={`reel-frame ${hype ? `hype${hype.n}` : ''}`}>
           <Reels ref={reels} strips={STRIPS} img={SYM_IMG} initial={INITIAL} tension={tension} />
           <div className={`win-layer ${show?.dim ? 'dim' : ''}`}>
             {Array.from({ length: 15 }, (_, k) => {
@@ -272,6 +289,12 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
             ))}
           </div>
           {show?.label && <div className="win-label">{show.label}</div>}
+          {hype && (
+            <div className={`hype-banner h${hype.n}`}>
+              <b>{hype.n} × {SYM_NAME[hype.sym]}</b>
+              <span>{hype.n >= 5 ? 'Все барабаны!' : 'Отлично!'}</span>
+            </div>
+          )}
         </div>
 
         {overlay?.kind === 'fs-intro' && (

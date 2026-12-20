@@ -204,3 +204,19 @@
 .ask-btns button { padding: 10px 22px; border-radius: 10px; font-weight: 600; font-size: 15px; border: 1px solid var(--line); }
 .ask-btns .ghost { background: transparent; color: var(--sub); }
 .ask-btns .primary { background: #1A56DB; border-color: #1A56DB; color: #fff; }
+
+/* ---------- 4 / 5 expanded reels in free spins ---------- */
+.reel-frame.hype4 .expand { animation: expandIn .5s cubic-bezier(.2,1.4,.4,1) both, hypeGlow .6s ease-in-out .5s infinite alternate; }
+.reel-frame.hype5 { animation: shake .45s ease-in-out 2; }
+.reel-frame.hype5 .expand { animation: expandIn .5s cubic-bezier(.2,1.4,.4,1) both, hypeGlow5 .4s ease-in-out .3s infinite alternate; }
+@keyframes hypeGlow { to { box-shadow: inset 0 0 0 3px #FFE7A0, inset 0 0 60px rgba(245,196,81,.8), 0 0 46px rgba(245,196,81,.75); } }
+@keyframes hypeGlow5 { to { box-shadow: inset 0 0 0 4px #fff, inset 0 0 80px rgba(255,231,160,.95), 0 0 70px rgba(255,214,102,.95); filter: brightness(1.25); } }
+@keyframes shake { 0%, 100% { transform: none; } 20% { transform: translate(-6px, 2px); } 40% { transform: translate(5px, -3px); } 60% { transform: translate(-4px, 3px); } 80% { transform: translate(3px, -2px); } }
+.hype-banner { position: absolute; left: 50%; top: 50%; z-index: 5; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 2px; padding: 14px 28px; border-radius: 16px; background: rgba(20,14,40,.88); border: 2px solid #F5C451; box-shadow: 0 0 40px rgba(245,196,81,.6); pointer-events: none; animation: hypeIn .55s cubic-bezier(.2,1.6,.4,1) both; white-space: nowrap; }
+.hype-banner b { font: 700 34px Georgia, serif; color: #FFE7A0; text-shadow: 0 0 20px rgba(245,196,81,.8); }
+.hype-banner span { font-size: 14px; font-weight: 600; color: #C8D3EA; letter-spacing: .04em; text-transform: uppercase; }
+.hype-banner.h5 { padding: 18px 36px; border-width: 3px; box-shadow: 0 0 80px rgba(255,214,102,.9); }
+.hype-banner.h5 b { font-size: 46px; animation: glowtext .5s ease-in-out infinite alternate; }
+@keyframes hypeIn { from { transform: translate(-50%, -50%) scale(.2); opacity: 0; } }
+@media (max-width: 640px) { .hype-banner b { font-size: 24px; } .hype-banner.h5 b { font-size: 32px; } }
+@media (prefers-reduced-motion: reduce) { .reel-frame.hype5 { animation: none; } }

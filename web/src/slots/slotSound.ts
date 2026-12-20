@@ -28,6 +28,12 @@ export const slotSfx = {
   page() { noise(0.09, 1800, 4000, 0.05); },
   chosen() { tone(1047, 0.7, { gain: 0.12 }); tone(1568, 0.7, { gain: 0.07, delay: 0.05 }); tone(2093, 0.6, { gain: 0.05, delay: 0.1 }); },
   expand() { noise(0.5, 300, 3000, 0.08); tone(392, 0.5, { type: 'triangle', gain: 0.08, slide: 784 }); },
+  expand4() { noise(0.6, 200, 2500, 0.1); [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.3, { type: 'triangle', gain: 0.1, delay: 0.15 + i * 0.08 })); tone(131, 0.8, { type: 'sine', gain: 0.14, delay: 0.1 }); },
+  expand5() {
+    noise(0.9, 150, 2200, 0.12); tone(98, 1.2, { type: 'sine', gain: 0.16, delay: 0.05 });
+    [523, 659, 784, 1047, 784, 1047, 1319, 1568, 2093].forEach((f, i) => tone(f, 0.32, { type: 'triangle', gain: 0.11, delay: 0.2 + i * 0.09 }));
+    [1047, 1319, 1568].forEach((f) => tone(f, 1.2, { type: 'sine', gain: 0.06, delay: 1.05 }));
+  },
   retrigger() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.2, { type: 'triangle', gain: 0.1, delay: i * 0.08 })); },
   bigWin() {
     const seq = [523, 659, 784, 1047, 784, 1047, 1319, 1568, 1319, 1568, 2093];
