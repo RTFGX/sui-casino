@@ -16,6 +16,7 @@ if (cmd === 'flip') tx.moveCall({ target: `${P}::casino::coin_flip`, arguments: 
 if (cmd === 'dice') tx.moveCall({ target: `${P}::casino::dice`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: BigInt(a1) }), tx.pure.u8(Number(a2))] });
 if (cmd === 'crash') tx.moveCall({ target: `${P}::casino::crash`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: BigInt(a1) }), tx.pure.u64(BigInt(a2))] });
 if (cmd === 'atlas') { tx.setGasBudget(200_000_000); tx.moveCall({ target: `${L}::star_atlas::spin`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: BigInt(a1) })] }); }
+if (cmd === 'buy') { tx.setGasBudget(200_000_000); tx.moveCall({ target: `${L}::star_atlas::buy_bonus`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: BigInt(a1) * 575n / 10n }), tx.pure.u64(BigInt(a1))] }); }
 const r = await client.signAndExecuteTransaction({ transaction: tx, signer: kp, include: { effects: true, events: true } });
 const t = r.Transaction || r.FailedTransaction;
 console.log(cmd, t.digest, t.status.success, t.status.error?.message || '', JSON.stringify(t.effects?.gasUsed), JSON.stringify((t.events||[]).map(e=>e.json)));
