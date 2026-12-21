@@ -2,13 +2,19 @@
 const G = `<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF1C1"/><stop offset=".45" stop-color="#F2C14E"/><stop offset="1" stop-color="#8A5A06"/></linearGradient>`;
 const wrap = (body: string, defs = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs>${G}${defs}</defs>${body}</svg>`;
 
-const rank = (label: string, c1: string, c2: string, size = 66) =>
-  wrap(
-    `<text x="50" y="${50 + size * 0.36}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="${size}" fill="url(#r)" stroke="#0A0F22" stroke-width="5" paint-order="stroke" letter-spacing="-3">${label}</text>
-     <text x="50" y="${50 + size * 0.36}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="${size}" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1" letter-spacing="-3">${label}</text>
-     <path d="M80 18l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#fff" opacity=".8"/>`,
-    `<linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient>`,
+// Card ranks in the classic slot manner: chunky serif, dark outline, gold rim, gem-coloured fill.
+const rank = (label: string, c1: string, c2: string, size = 70) => {
+  const y = 50 + size * 0.36;
+  const t = (extra: string) => `<text x="50" y="${y}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="${size}" letter-spacing="-3" ${extra}>${label}</text>`;
+  return wrap(
+    `${t('fill="none" stroke="#1A0F02" stroke-width="10" stroke-linejoin="round"')}
+     ${t('fill="none" stroke="url(#g)" stroke-width="5.5" stroke-linejoin="round"')}
+     ${t('fill="url(#r)"')}
+     ${t('fill="url(#sh)"')}`,
+    `<linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient>
+     <linearGradient id="sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".42" stop-color="#fff" stop-opacity=".08"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>`,
   );
+};
 
 const hourglass = wrap(`
   <ellipse cx="50" cy="92" rx="30" ry="4" fill="#000" opacity=".35"/>
@@ -62,23 +68,31 @@ const astronomer = wrap(`
   <path d="M18 92C30 86 40 84 50 84C60 84 70 86 82 92" stroke="url(#g)" stroke-width="2.2" fill="none"/>`,
   `<linearGradient id="hood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6D4BD0"/><stop offset="1" stop-color="#2A1B5C"/></linearGradient>`);
 
+// The atlas: a closed leather-bound book with gold corners, a clasp and our own star-and-orbit emblem.
 const atlas = wrap(`
-  <circle cx="50" cy="52" r="46" fill="url(#glow)"/>
-  <path d="M8 28C22 22 38 22 50 30C62 22 78 22 92 28V84C78 78 62 78 50 86C38 78 22 78 8 84Z" fill="#14306E" stroke="url(#g)" stroke-width="2.4"/>
-  <path d="M12 26C24 20 40 20 50 28V80C40 73 24 73 12 78Z" fill="url(#pg)"/>
-  <path d="M88 26C76 20 60 20 50 28V80C60 73 76 73 88 78Z" fill="url(#pg)"/>
-  <path d="M50 28V80" stroke="#8A5A06" stroke-width="1.6"/>
-  <polyline points="18,62 26,44 34,52 42,36" fill="none" stroke="#2B4C9A" stroke-width="1.3"/>
-  <circle cx="18" cy="62" r="2" fill="#1A3A8A"/><circle cx="26" cy="44" r="2.6" fill="#1A3A8A"/><circle cx="34" cy="52" r="2" fill="#1A3A8A"/><circle cx="42" cy="36" r="2.4" fill="#1A3A8A"/>
-  <polyline points="58,40 66,54 74,38 82,58 70,66" fill="none" stroke="#2B4C9A" stroke-width="1.3"/>
-  <circle cx="58" cy="40" r="2.2" fill="#1A3A8A"/><circle cx="66" cy="54" r="2.6" fill="#1A3A8A"/><circle cx="74" cy="38" r="2" fill="#1A3A8A"/><circle cx="82" cy="58" r="2.4" fill="#1A3A8A"/><circle cx="70" cy="66" r="2" fill="#1A3A8A"/>
-  <path d="M50 2l4 10 10 4-10 4-4 10-4-10-10-4 10-4z" fill="#FFF6D8"/>
-  <text x="50" y="97" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="11" fill="#FFE7A0" stroke="#0A0F22" stroke-width="2.4" paint-order="stroke" letter-spacing="1.5">АТЛАС</text>`,
-  `<radialGradient id="glow"><stop offset="0" stop-color="#7FB0FF" stop-opacity=".55"/><stop offset="1" stop-color="#7FB0FF" stop-opacity="0"/></radialGradient>
-   <linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF8E6"/><stop offset="1" stop-color="#E9D6A8"/></linearGradient>`);
+  <circle cx="50" cy="50" r="48" fill="url(#glow)"/>
+  <path d="M22 12H80Q84 12 84 16V86Q84 90 80 90H22Z" fill="#F3E3BC"/>
+  <path d="M80 15V87M77 15V87" stroke="#CDB27A" stroke-width=".9"/>
+  <path d="M14 8H76Q80 8 80 12V84Q80 88 76 88H14Q10 88 10 84V12Q10 8 14 8Z" fill="url(#cv)" stroke="#070C24" stroke-width="1.6"/>
+  <path d="M10 12Q10 8 14 8H22V88H14Q10 88 10 84Z" fill="#070C24" opacity=".5"/>
+  <path d="M11 22H21M11 74H21" stroke="url(#g)" stroke-width="3"/>
+  <rect x="26" y="13" width="49" height="70" rx="2" fill="none" stroke="url(#g)" stroke-width="1.6"/>
+  <rect x="29.5" y="16.5" width="42" height="63" rx="1" fill="none" stroke="#E7C26A" stroke-opacity=".6" stroke-width=".8" stroke-dasharray="2 2"/>
+  <circle cx="50.5" cy="48" r="17" fill="none" stroke="url(#g)" stroke-width="2"/>
+  <ellipse cx="50.5" cy="48" rx="23" ry="7" fill="none" stroke="url(#g)" stroke-width="1.6" transform="rotate(-24 50.5 48)"/>
+  <path d="M50.5 29l3.6 12.4L67 45l-12.9 3.6L50.5 61l-3.6-12.4L34 45l12.9-3.6z" fill="url(#g)" stroke="#5A3A04" stroke-width=".8"/>
+  <circle cx="50.5" cy="47" r="3" fill="#FFF6D8"/>
+  <circle cx="36" cy="26" r="1.3" fill="#FFE7A0"/><circle cx="66" cy="70" r="1.3" fill="#FFE7A0"/><circle cx="64" cy="24" r="1" fill="#FFE7A0"/><circle cx="37" cy="70" r="1" fill="#FFE7A0"/>
+  <path d="M22 8H36L22 20Z M80 26V12Q80 8 76 8H66Z M22 88H36L22 76Z M80 70V84Q80 88 76 88H66Z" fill="url(#g)" stroke="#5A3A04" stroke-width=".8"/>
+  <rect x="76" y="41" width="10" height="14" rx="2" fill="url(#g)" stroke="#5A3A04" stroke-width=".9"/>
+  <circle cx="81" cy="48" r="1.8" fill="#5A3A04"/>
+  <path d="M15 10Q48 6 76 10" stroke="#fff" stroke-opacity=".25" stroke-width="1.4" fill="none"/>
+  <path d="M88 2l2.4 5.6L96 10l-5.6 2.4L88 18l-2.4-5.6L80 10l5.6-2.4z" fill="#FFF6D8"/>`,
+  `<radialGradient id="glow"><stop offset="0" stop-color="#FFD978" stop-opacity=".45"/><stop offset="1" stop-color="#FFD978" stop-opacity="0"/></radialGradient>
+   <linearGradient id="cv" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2F4FA8"/><stop offset=".55" stop-color="#1B2F72"/><stop offset="1" stop-color="#0E1A45"/></linearGradient>`);
 
 const SVGS = [
-  rank('10', '#7FF5E0', '#0E9F8A', 56),
+  rank('10', '#7FF5E0', '#0E9F8A', 58),
   rank('J', '#9CC8FF', '#2563EB'),
   rank('Q', '#E3B6FF', '#8B3FD9'),
   rank('K', '#FFB3C4', '#D6336C'),
