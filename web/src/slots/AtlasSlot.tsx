@@ -26,6 +26,21 @@ function triggerScreen() {
 }
 const INITIAL = [3, 17, 25, 9, 31];
 
+/** Numbered payline markers beside the reels, as on classic line slots: each number sits by the row its line starts (left) or ends (right) on. */
+function LineTabs({ side, lit }: { side: 0 | 4; lit: number[] }) {
+  return (
+    <div className={`line-tabs ${side ? 'r' : 'l'}`} aria-hidden>
+      {[0, 1, 2].map((row) => (
+        <div key={row} className="lt-row">
+          {LINES.map((ln, li) => (ln[side] === row ? (
+            <span key={li} className={lit.includes(li) ? 'on' : ''} style={{ ['--c' as string]: LINE_COLORS[li] }}>{li + 1}</span>
+          ) : null))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
   const reels = useRef<ReelsHandle>(null);
   const [bet, setBet] = useState(0.01);
@@ -263,7 +278,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
       <div className="slot-stage" onClick={() => spinning && tl.skip()}>
         <div className="atlas-sky" />
         <div className="slot-head">
-          <span className="slot-logo">Звёздный атлас</span>
+          <span className="slot-logo"><i />Звёздный атлас<i /></span>
           {fs ? (
             <span className="slot-fs">Бесплатные вращения <b>{fs.i}</b> из <b>{fs.total}</b>
               <img src={SYM_IMG[fs.special]} alt={SYM_NAME[fs.special]} /></span>
@@ -273,6 +288,8 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
             </a>
           ) : <span className="slot-sub">10 линий · Атлас заменяет любой символ</span>}
         </div>
+        <div className="atlas-cab">
+        <LineTabs side={0} lit={show?.lines ?? []} />
         <div className={`reel-frame ${hype ? `hype${hype.n}` : ''}`}>
           <Reels ref={reels} strips={STRIPS} img={SYM_IMG} initial={INITIAL} tension={tension} />
           <div className={`win-layer ${show?.dim ? 'dim' : ''}`}>
@@ -302,6 +319,8 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
               <span>{hype.n >= 5 ? 'Все барабаны!' : 'Отлично!'}</span>
             </div>
           )}
+        </div>
+        <LineTabs side={4} lit={show?.lines ?? []} />
         </div>
 
         {overlay?.kind === 'fs-intro' && (
