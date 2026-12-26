@@ -4,7 +4,7 @@ import { AtlasBcs, BOOK, BUY_MIN_CAP_X, BUY_PRICE_X10, BUY_RTP, buyPriceMist, de
 import { LINE_COLORS, SYM_IMG, SYM_NAME } from './atlasArt';
 import { slotSfx } from './slotSound';
 import { confetti } from '../fx';
-import { BigWin, MIST, SlotBar, fmtSui, slotMaxBet, useCountUp, useTimeline, type SlotCtx } from './slotKit';
+import { BigWin, MIST, SlotBar, fmtSui, lowFundsText, missingFunds, slotMaxBet, useCountUp, useTimeline, type SlotCtx } from './slotKit';
 
 
 type Show = { cells: Set<string>; lines: number[]; dim: boolean; label?: string } | null;
@@ -131,6 +131,8 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
   const spin = async (buy = false) => {
     if (spinning || (!ctx.connected && !ctx.demo)) return;
     const betMist = Math.round(bet * MIST);
+    // autoplay does not go through the disabled button
+    if (missingFunds(ctx, 'star_atlas', buy ? buyPriceMist(betMist) : betMist)) { setAuto(0); return; }
     setErr(''); setShow(null); setCycle(null); setExpand(null); setLast(null); win.set(0); tl.reset();
     setSpinning(true);
     if (buy) setAuto(0);
@@ -265,12 +267,14 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
     if (auto > 0 && !spinning) { const t = setTimeout(() => { if (autoRef.current > 0) spin(); }, 500); return () => clearTimeout(t); }
   }, [auto, spinning]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const canSpin = (ctx.connected || !!ctx.demo) && !spinning && !ctx.paused && bet <= maxBet + 1e-9 && bet >= 0.01;
+  const needSui = missingFunds(ctx, 'star_atlas', Math.round(bet * MIST));
+  const canSpin = (ctx.connected || !!ctx.demo) && !spinning && !needSui && !ctx.paused && bet <= maxBet + 1e-9 && bet >= 0.01;
   const lineWin = (sym: number, n: number) => (PAY[sym][n] * bet) / 10;
   const price = (bet * BUY_PRICE_X10) / 10;
   // contract: 10% of the bank must cover 15x the price
   const buyBankOk = ctx.bankMist === null || ctx.bankMist / 10 >= BUY_MIN_CAP_X * price * MIST || !!ctx.demo;
-  const canBuy = canSpin && buyBankOk && bet <= MAX_BET + 1e-9;
+  const buyNeedSui = missingFunds(ctx, 'star_atlas', buyPriceMist(Math.round(bet * MIST)));
+  const canBuy = canSpin && buyBankOk && !buyNeedSui && bet <= MAX_BET + 1e-9;
   const bankForBuy = (BUY_MIN_CAP_X * price * 10);
 
   return (
@@ -380,10 +384,11 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
           <button className="sb-buy" disabled={!canBuy} onClick={() => setBuyAsk(true)}>
             Купить бонус <b>{fmtSui(price, 3)} SUI</b>
           </button>
-          <span className="hint">{buyBankOk ? `10 бесплатных вращений сразу, цена 57,5× ставки, RTP ${fmtSui(BUY_RTP, 1)}%` : `Покупка откроется, когда банк казино вырастет до ${fmtSui(Math.ceil(bankForBuy), 0)} SUI. Уменьшите ставку.`}</span>
+          <span className="hint">{buyBankOk && !needSui && buyNeedSui && !spinning ? lowFundsText(buyNeedSui) : buyBankOk ? `10 бесплатных вращений сразу, цена 57,5× ставки, RTP ${fmtSui(BUY_RTP, 1)}%` : `Покупка откроется, когда банк казино вырастет до ${fmtSui(Math.ceil(bankForBuy), 0)} SUI. Уменьшите ставку.`}</span>
         </div>
       )}
       {err && <p className="err-text slot-err">{err}</p>}
+      {!err && !spinning && ctx.connected && needSui > 0 && <p className="hint slot-err">{lowFundsText(needSui)}</p>}
       {maxBet < 0.01 && <p className="hint slot-err">Банк казино сейчас слишком мал для этого слота.</p>}
 
       {info && (

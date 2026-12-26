@@ -18,7 +18,7 @@ import { PRISM_IMG } from './slots/prismArt';
 import { OracleSlot } from './slots/OracleSlot';
 import { ORACLE_IMG } from './slots/oracleArt';
 import { SYM_IMG as ATLAS_IMG } from './slots/atlasArt';
-import type { SlotCtx } from './slots/slotKit';
+import { lowFundsText, slotGasMist, type SlotCtx } from './slots/slotKit';
 import './slots/slots.css';
 import { Partners } from './Partners';
 import { addBind, readReferrer, readPaused, storedRef } from './referral';
@@ -86,6 +86,9 @@ function GameArt({ id }: { id: Game }) {
     </svg>
   );
 }
+
+/** Gas budget of a classic bet; the wallet must hold it on top of the bet. */
+const GAS = 10_000_000;
 
 export default function App() {
   const account = useCurrentAccount();
@@ -209,17 +212,18 @@ export default function App() {
   const amountNum = parseFloat(amount.replace(',', '.')) || 0;
   const crashOk = game !== 'crash' || (crashTarget >= 101 && crashTarget <= 10000);
   const valid = amountNum >= MIN_BET && amountNum * MIST <= maxBet && crashOk;
+  const funded = balance === null || balance >= amountNum * MIST + GAS;
 
   const setAmt = (v: number) => { sfx.click(); setAmount(String(Math.max(MIN_BET, Math.floor(v * 1000) / 1000))); };
 
   async function play() {
-    if (!account || !valid) return;
+    if (!account || !valid || !funded) return;
     round.current = { address: account.address };
     setError(''); setBusy(true); setLast(null); setPhase('wait'); sfx.bet();
     try {
       const tx = new Transaction();
       // Fixed: an automatic estimate made on a losing simulation barely covers a win.
-      tx.setGasBudget(10_000_000);
+      tx.setGasBudget(GAS);
       const bound = withRef(tx);
       const coin = coinWithBalance({ balance: BigInt(Math.round(amountNum * MIST)) });
       const args = [tx.object(HOUSE), tx.object.random(), coin];
@@ -264,6 +268,7 @@ export default function App() {
   const slotCtx: SlotCtx = {
     connected: !!account,
     connect: <ConnectButton />,
+    balanceMist: balance,
     bankMist: house?.bank ?? null,
     houseMaxBetMist: house?.maxBet ?? null,
     paused: !!house?.paused,
@@ -274,8 +279,7 @@ export default function App() {
       round.current = cur;
       try {
         const tx = new Transaction();
-        // Unused gas is not charged. The budget must cover the longest bonus round, or a big win would be reverted.
-        tx.setGasBudget(fn.startsWith('oracle') ? 300_000_000 : 50_000_000);
+        tx.setGasBudget(slotGasMist(fn));
         const bound = withRef(tx);
         tx.moveCall({ target: `${LATEST}::${fn}`, arguments: [tx.object(HOUSE), tx.object.random(), coinWithBalance({ balance: betMist }), ...(extraU64 !== undefined ? [tx.pure.u64(extraU64)] : [])] });
         const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
@@ -299,7 +303,7 @@ export default function App() {
 
   const recentRolls = history.filter((b) => b.game === 1).map((b) => ({ v: b.result, won: b.won }));
   const feedRows = (feedTab === 'mine' ? feed.filter((f) => f.player === account?.address) : feed).slice(0, 15);
-  const canPlay = !!account && valid && !busy && phase === 'idle' && !house?.paused;
+  const canPlay = !!account && valid && funded && !busy && phase === 'idle' && !house?.paused;
   const idle = phase === 'idle';
 
   const meta = GAMES.find((g) => g.id === game)!;
@@ -433,7 +437,7 @@ export default function App() {
                   <span className="suffix">SUI</span>
                   <button onClick={() => setAmt(amountNum / 2)} disabled={!idle}>½</button>
                   <button onClick={() => setAmt(amountNum * 2)} disabled={!idle}>2×</button>
-                  <button onClick={() => setAmt(sui(maxBet))} disabled={!idle}>Макс</button>
+                  <button onClick={() => setAmt(sui(Math.min(maxBet, balance === null ? maxBet : balance - GAS)))} disabled={!idle}>Макс</button>
                 </div>
               </div>
   
@@ -480,6 +484,7 @@ export default function App() {
                 <div className="connect-cta"><p>Подключите кошелёк, чтобы играть</p><ConnectButton /></div>
               )}
               {account && !valid && idle && <p className="hint">{!crashOk ? 'Множитель от 1.01 до 100.' : `Ставка от ${MIN_BET} до ${fmt(sui(maxBet), 3)} SUI.`}</p>}
+              {account && valid && !funded && idle && !error && <p className="hint">{lowFundsText(amountNum + sui(GAS))}</p>}
               {error && <p className="err-text">{error}</p>}
             </div>
           </section>

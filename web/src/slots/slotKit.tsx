@@ -8,6 +8,8 @@ import { confetti } from '../fx';
 export type SlotCtx = {
   connected: boolean;
   connect: ReactNode;
+  /** Player's balance; null while unknown. */
+  balanceMist: number | null;
   bankMist: number | null;
   houseMaxBetMist: number | null;
   paused: boolean;
@@ -28,6 +30,18 @@ export function slotMaxBet(ctx: SlotCtx, gameMax: number) {
   if (ctx.bankMist === null || ctx.houseMaxBetMist === null) return gameMax;
   return Math.min(gameMax, ctx.houseMaxBetMist / MIST, ctx.bankMist / 10 / 100 / MIST);
 }
+
+/** Gas budget of a slot call. Unused gas is not charged, but the wallet must hold the whole budget on top of the bet.
+ *  It must cover the longest bonus round, or a big win would be reverted. */
+export const slotGasMist = (fn: string) => (fn.startsWith('oracle') ? 300_000_000 : 50_000_000);
+
+/** SUI the wallet must hold for this call if the balance is too small for it, otherwise 0. */
+export function missingFunds(ctx: SlotCtx, fn: string, costMist: number) {
+  const need = costMist + slotGasMist(fn);
+  return !ctx.demo && ctx.balanceMist !== null && ctx.balanceMist < need ? need / MIST : 0;
+}
+
+export const lowFundsText = (need: number) => `Не хватает SUI: на балансе нужно ${fmtSui(need, 3)} с запасом на комиссию. Неизрасходованный запас не списывается.`;
 
 /** Timer that can be hurried by the player (click / tap on the stage). */
 export function useTimeline(turbo: boolean) {
@@ -121,7 +135,7 @@ export function SlotBar(p: {
             <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.34-5.66" /><path d="M20 4v5h-5" /></svg>
           </button>
         ) : <div className="sb-connect">{p.connect}</div>}
-        <button className={`sb-small sb-auto ${p.auto > 0 ? 'on' : ''}`} onClick={() => { sfx.click(); p.setAuto(p.auto > 0 ? 0 : 10); }} disabled={!p.connected} title="Автоигра: 10 вращений">
+        <button className={`sb-small sb-auto ${p.auto > 0 ? 'on' : ''}`} onClick={() => { sfx.click(); p.setAuto(p.auto > 0 ? 0 : 10); }} disabled={!p.connected || (!p.canSpin && !p.spinning && p.auto === 0)} title="Автоигра: 10 вращений">
           {p.auto > 0 ? p.auto : 'Авто'}
         </button>
       </div>
