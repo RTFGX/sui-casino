@@ -9,8 +9,8 @@ import { confetti } from './fx';
 
 const fmt = (v: number, d = 3) => v.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 const sui = (m: number) => m / MIST;
-/** Contract defaults, shown until the real terms are loaded. */
-const DEFAULT_TERMS: AffTerms = { turnover: 0.5, rev: 0.3, revLimit: 0.5 };
+/** Terms set on testnet, shown until the live ones are loaded from the contract. */
+const DEFAULT_TERMS: AffTerms = { turnover: 0.5, rev: 0.6, revLimit: 0.8 };
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 export function Partners({ referrer, onBalance }: { referrer: string | null | undefined; onBalance: () => void }) {
