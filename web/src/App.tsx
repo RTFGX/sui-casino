@@ -18,7 +18,7 @@ import { PRISM_IMG } from './slots/prismArt';
 import { OracleSlot } from './slots/OracleSlot';
 import { ORACLE_IMG } from './slots/oracleArt';
 import { SYM_IMG as ATLAS_IMG } from './slots/atlasArt';
-import type { SlotCtx } from './slots/slotKit';
+import { lowFundsText, slotGasMist, type SlotCtx } from './slots/slotKit';
 import './slots/slots.css';
 import { Partners } from './Partners';
 import { addBind, readReferrer, readPaused, storedRef } from './referral';
@@ -87,6 +87,9 @@ function GameArt({ id }: { id: Game }) {
   );
 }
 
+/** Gas budget of a classic bet; the wallet must hold it on top of the bet. */
+const GAS = 10_000_000;
+
 export default function App() {
   const account = useCurrentAccount();
   const client = useCurrentClient();
@@ -94,6 +97,8 @@ export default function App() {
 
   const [house, setHouse] = useState<HouseState | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
+  // Cost of the round being shown: taken off the displayed balance at once, the payout is added when the round ends.
+  const [stake, setStake] = useState<{ address: string; mist: number } | null>(null);
   const [game, setGame] = useState<Game>(() => {
     const h = location.hash.slice(1);
     return (ALL as string[]).includes(h) ? (h as Game) : 'atlas';
@@ -119,7 +124,7 @@ export default function App() {
   const outcome: Outcome = pending ?? last;
 
   // The contract settles a round in one transaction, before its animation starts. While a round is
-  // being shown, the balance, bank and bet feed stay frozen, so none of them reveals the result early.
+  // being shown, the balance (less the bet), bank and bet feed stay frozen, so none of them reveals the result early.
   const round = useRef<{ address: string; digest?: string } | null>(null);
 
   const loadHouse = useCallback(async () => {
@@ -133,6 +138,7 @@ export default function App() {
     if (round.current?.address === account.address) return;
     const { balance } = await client.core.getBalance({ owner: account.address });
     setBalance(Number(balance.balance));
+    if (!round.current) setStake(null); // together with the new balance, so the display never jumps back up
   }, [client, account]);
   const refreshFeed = useCallback(() => { if (!round.current) loadFeed(client).then(setFeed).catch(() => {}); }, [client]);
 
@@ -209,19 +215,21 @@ export default function App() {
   const amountNum = parseFloat(amount.replace(',', '.')) || 0;
   const crashOk = game !== 'crash' || (crashTarget >= 101 && crashTarget <= 10000);
   const valid = amountNum >= MIN_BET && amountNum * MIST <= maxBet && crashOk;
+  const funded = balance === null || balance >= amountNum * MIST + GAS;
 
   const setAmt = (v: number) => { sfx.click(); setAmount(String(Math.max(MIN_BET, Math.floor(v * 1000) / 1000))); };
 
   async function play() {
-    if (!account || !valid) return;
+    if (!account || !valid || !funded) return;
+    const betMist = Math.round(amountNum * MIST);
     round.current = { address: account.address };
     setError(''); setBusy(true); setLast(null); setPhase('wait'); sfx.bet();
     try {
       const tx = new Transaction();
       // Fixed: an automatic estimate made on a losing simulation barely covers a win.
-      tx.setGasBudget(10_000_000);
+      tx.setGasBudget(GAS);
       const bound = withRef(tx);
-      const coin = coinWithBalance({ balance: BigInt(Math.round(amountNum * MIST)) });
+      const coin = coinWithBalance({ balance: BigInt(betMist) });
       const args = [tx.object(HOUSE), tx.object.random(), coin];
       if (game === 'coin') tx.moveCall({ target: `${LATEST}::casino::coin_flip`, arguments: [...args, tx.pure.u8(side)] });
       if (game === 'dice') tx.moveCall({ target: `${LATEST}::casino::dice`, arguments: [...args, tx.pure.u8(target)] });
@@ -229,6 +237,7 @@ export default function App() {
       const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
       if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
       const digest = res.Transaction.digest;
+      setStake({ address: account.address, mist: betMist });
       const full = await client.core.waitForTransaction({ digest, include: { events: true } });
       const ev = (full.Transaction?.events || []).find((e) => e.eventType.endsWith('::casino::BetSettled'));
       if (!ev) throw new Error('Нет результата в транзакции');
@@ -264,6 +273,7 @@ export default function App() {
   const slotCtx: SlotCtx = {
     connected: !!account,
     connect: <ConnectButton />,
+    balanceMist: balance,
     bankMist: house?.bank ?? null,
     houseMaxBetMist: house?.maxBet ?? null,
     paused: !!house?.paused,
@@ -274,14 +284,14 @@ export default function App() {
       round.current = cur;
       try {
         const tx = new Transaction();
-        // Unused gas is not charged. The budget must cover the longest bonus round, or a big win would be reverted.
-        tx.setGasBudget(fn.startsWith('oracle') ? 300_000_000 : 50_000_000);
+        tx.setGasBudget(slotGasMist(fn));
         const bound = withRef(tx);
         tx.moveCall({ target: `${LATEST}::${fn}`, arguments: [tx.object(HOUSE), tx.object.random(), coinWithBalance({ balance: betMist }), ...(extraU64 !== undefined ? [tx.pure.u64(extraU64)] : [])] });
         const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
         if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
         const digest = res.Transaction.digest;
         cur.digest = digest;
+        if (round.current === cur) setStake({ address: cur.address, mist: Number(betMist) });
         const full = await client.core.waitForTransaction({ digest, include: { events: true } });
         const ev = (full.Transaction?.events || []).find((e) => e.eventType.endsWith(`::${event}`));
         if (!ev) throw new Error('Нет результата в транзакции');
@@ -296,10 +306,11 @@ export default function App() {
     after: (digest) => { if (round.current?.digest === digest) endRound(); },
   };
   const isSlot = SLOTS.includes(game);
+  const shownBalance = balance === null ? null : balance - (stake && stake.address === account?.address ? stake.mist : 0);
 
   const recentRolls = history.filter((b) => b.game === 1).map((b) => ({ v: b.result, won: b.won }));
   const feedRows = (feedTab === 'mine' ? feed.filter((f) => f.player === account?.address) : feed).slice(0, 15);
-  const canPlay = !!account && valid && !busy && phase === 'idle' && !house?.paused;
+  const canPlay = !!account && valid && funded && !busy && phase === 'idle' && !house?.paused;
   const idle = phase === 'idle';
 
   const meta = GAMES.find((g) => g.id === game)!;
@@ -332,7 +343,7 @@ export default function App() {
         <div className="top-right">
           {account && (
             <div className="wallet-pill">
-              <span className="bal">{balance === null ? '—' : fmt(sui(balance), 3)}</span>
+              <span className="bal">{shownBalance === null ? '—' : fmt(sui(shownBalance), 3)}</span>
               <span className="cur">SUI</span>
               <button className="get" onClick={getSui} disabled={faucet.state === 'work'} title="Бесплатные тестовые SUI">
                 {faucet.state === 'work' ? `${faucet.pct}%` : faucet.state === 'ok' ? faucet.msg : <><span className="long">Получить SUI</span><span className="shortl">+ SUI</span></>}
@@ -433,7 +444,7 @@ export default function App() {
                   <span className="suffix">SUI</span>
                   <button onClick={() => setAmt(amountNum / 2)} disabled={!idle}>½</button>
                   <button onClick={() => setAmt(amountNum * 2)} disabled={!idle}>2×</button>
-                  <button onClick={() => setAmt(sui(maxBet))} disabled={!idle}>Макс</button>
+                  <button onClick={() => setAmt(sui(Math.min(maxBet, balance === null ? maxBet : balance - GAS)))} disabled={!idle}>Макс</button>
                 </div>
               </div>
   
@@ -480,6 +491,7 @@ export default function App() {
                 <div className="connect-cta"><p>Подключите кошелёк, чтобы играть</p><ConnectButton /></div>
               )}
               {account && !valid && idle && <p className="hint">{!crashOk ? 'Множитель от 1.01 до 100.' : `Ставка от ${MIN_BET} до ${fmt(sui(maxBet), 3)} SUI.`}</p>}
+              {account && valid && !funded && idle && !error && <p className="hint">{lowFundsText(amountNum + sui(GAS))}</p>}
               {error && <p className="err-text">{error}</p>}
             </div>
           </section>

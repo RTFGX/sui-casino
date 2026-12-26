@@ -3,7 +3,7 @@ import { COLS, MAX_BET, MAX_WIN_X, MULT, ORB, OracleBcs, PAY, ROWS, RTP, SCAT, S
 import { ORACLE_IMG, ORACLE_NAME, orbTone } from './oracleArt';
 import { slotSfx } from './slotSound';
 import { tone, noise } from '../sound';
-import { BigWin, MIST, SlotBar, fmtSui, slotMaxBet, useCountUp, useTimeline, type SlotCtx } from './slotKit';
+import { BigWin, MIST, SlotBar, fmtSui, lowFundsText, missingFunds, slotMaxBet, useCountUp, useTimeline, type SlotCtx } from './slotKit';
 
 type Tile = { id: number; v: number; c: number; r: number; y: number; st: '' | 'win' | 'pop' | 'glow' | 'hit'; d: number; anim: boolean; gone?: boolean };
 let nextId = 1;
@@ -102,6 +102,8 @@ export function OracleSlot({ ctx }: { ctx: SlotCtx }) {
   const spin = async () => {
     if (spinning || (!ctx.connected && !ctx.demo)) return;
     const betMist = Math.round(effBet * MIST);
+    // autoplay does not go through the disabled button
+    if (missingFunds(ctx, 'oracle', betMist)) { setAuto(0); return; }
     setErr(''); setLabels([]); setLast(null); setHud(null); win.set(0); tl.reset();
     setSpinning(true);
     slotSfx.spinStart();
@@ -222,7 +224,8 @@ export function OracleSlot({ ctx }: { ctx: SlotCtx }) {
     if (auto > 0 && !spinning) { const t = setTimeout(() => { if (autoRef.current > 0) spin(); }, 500); return () => clearTimeout(t); }
   }, [auto, spinning]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const canSpin = (ctx.connected || !!ctx.demo) && !spinning && !ctx.paused && effBet <= maxBet + 1e-9 && effBet >= 0.01;
+  const needSui = missingFunds(ctx, 'oracle', Math.round(effBet * MIST));
+  const canSpin = (ctx.connected || !!ctx.demo) && !spinning && !needSui && !ctx.paused && effBet <= maxBet + 1e-9 && effBet >= 0.01;
 
   return (
     <div className="slot oracle">
@@ -279,6 +282,7 @@ export function OracleSlot({ ctx }: { ctx: SlotCtx }) {
         canSpin={canSpin} spinning={spinning} onSpin={() => (spinning ? tl.skip() : spin())} turbo={turbo} setTurbo={setTurbo}
         auto={auto} setAuto={setAuto} onInfo={() => setInfo(true)} connected={ctx.connected || !!ctx.demo} connect={ctx.connect} />
       {err && <p className="err-text slot-err">{err}</p>}
+      {!err && !spinning && ctx.connected && needSui > 0 && <p className="hint slot-err">{lowFundsText(needSui)}</p>}
       {maxBet < 0.01 && <p className="hint slot-err">Банк казино сейчас слишком мал для этого слота.</p>}
 
       {info && (
