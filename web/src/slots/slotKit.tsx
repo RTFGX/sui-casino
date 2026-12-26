@@ -24,9 +24,11 @@ export const MIST = 1e9;
 export const fmtSui = (v: number, d = 4) => v.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 
 /** Max bet (SUI) allowed by the contract: game max, house max, and 10% of bank >= 100x bet. */
+/** Contract rule for all slots: a bet is at most bank / 10000 (max payout 10% of the bank = at least 1000 bets). */
+const SLOT_BANK_DIVISOR = 10_000;
 export function slotMaxBet(ctx: SlotCtx, gameMax: number) {
   if (ctx.bankMist === null || ctx.houseMaxBetMist === null) return gameMax;
-  return Math.min(gameMax, ctx.houseMaxBetMist / MIST, ctx.bankMist / 10 / 100 / MIST);
+  return Math.min(gameMax, ctx.houseMaxBetMist / MIST, ctx.bankMist / SLOT_BANK_DIVISOR / MIST);
 }
 
 /** Timer that can be hurried by the player (click / tap on the stage). */

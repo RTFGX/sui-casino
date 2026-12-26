@@ -24,7 +24,7 @@ const EBadVersion: u64 = 8;
 /// Version of this package. Bump it on every upgrade. Every published version
 /// stays callable on chain for ever, so all player functions check it against
 /// the minimum stored on House (see `set_min_version`).
-const VERSION: u64 = 9;
+const VERSION: u64 = 10;
 
 // === Game ids (used in events) ===
 const GAME_COIN: u8 = 0;
@@ -207,8 +207,10 @@ fun settle(
 
 /// Bank share a single slot round may pay out at most (bank / 10).
 const SLOT_RISK_DIVISOR: u64 = 10;
-/// A slot bet is accepted only if the bank-based cap is at least this many bets.
-const SLOT_MIN_CAP_X: u64 = 100;
+/// A slot bet is accepted only if the bank-based cap is at least this many bets,
+/// so a bet is at most bank / 10000. A lower cap cuts big wins and with them the
+/// real RTP (Star Atlas: 88.1% at 100 bets, 95.9% at 1000, 96.29% uncapped).
+const SLOT_MIN_CAP_X: u64 = 1000;
 
 /// Takes a slot bet into the bank. Returns (bet amount, max payout for this
 /// round). `edge_bps` is the house edge of the game, rounded down (affiliate

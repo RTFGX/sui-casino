@@ -304,3 +304,4 @@
 .atlas .atlas-book::before { background: linear-gradient(135deg, #2F4FA8, #1B2F72 55%, #0E1A45); box-shadow: inset 0 0 0 2px #E2B04A, inset 0 0 0 5px #0E1A45, inset 0 0 0 6px rgba(226,176,74,.6), 0 0 50px rgba(245,196,81,.3); }
 .atlas .ab-cover .ab-front { background: linear-gradient(135deg, #2F4FA8, #1B2F72 55%, #0E1A45); box-shadow: inset 0 0 0 3px #E2B04A, inset 0 0 30px rgba(0,0,0,.5); }
 .atlas .ab-cover .ab-front img { filter: drop-shadow(0 0 14px rgba(245,196,81,.6)); }
+@media (max-width: 640px) { .slot-ov.ask .ov-book { width: 52px; height: 52px; } }

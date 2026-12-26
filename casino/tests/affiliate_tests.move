@@ -21,7 +21,7 @@ fun setup(): ts::Scenario {
     casino::init_for_testing(s.ctx());
     s.next_tx(ADMIN);
     let mut h = s.take_shared<House>();
-    casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
+    casino::fund(&mut h, coin::mint_for_testing<SUI>(2_000_000_000_000, s.ctx()), s.ctx());
     ts::return_shared(h);
     s
 }

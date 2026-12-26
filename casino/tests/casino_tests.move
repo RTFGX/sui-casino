@@ -8,6 +8,7 @@ use casino::oracle;
 use sui::coin;
 use sui::random::{Self, Random};
 use sui::sui::SUI;
+use sui::event;
 use sui::test_scenario as ts;
 
 const ADMIN: address = @0xA;
@@ -246,11 +247,16 @@ fun atlas_buy() {
         ts::return_shared(h);
     };
     let mut i = 0u64;
-    while (i < 5) {
+    while (i < 40) {
         s.next_tx(PLAYER);
         let mut h = s.take_shared<House>();
         let r = s.take_shared<Random>();
-        star_atlas::buy_bonus(&mut h, &r, coin::mint_for_testing<SUI>(575_000_000, s.ctx()), 10_000_000, s.ctx());
+        star_atlas::buy_bonus(&mut h, &r, coin::mint_for_testing<SUI>(1_000_000_000, s.ctx()), 10_000_000, s.ctx());
+        // a bought bonus: 15 spins (+10 per retrigger), never the ace or the owl
+        let events = event::events_by_type<star_atlas::AtlasSpin>();
+        let (special, spins) = star_atlas::bonus_for_testing(&events[0]);
+        assert!(special < 9 && special != 4 && special != 7);
+        assert!(spins == 15 || spins == 25 || spins == 35 || spins == 45);
         ts::return_shared(h);
         ts::return_shared(r);
         i = i + 1;
@@ -268,7 +274,52 @@ fun atlas_buy_wrong_price() {
     let mut h = s.take_shared<House>();
     let r = s.take_shared<Random>();
     casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
-    star_atlas::buy_bonus(&mut h, &r, coin::mint_for_testing<SUI>(100_000_000, s.ctx()), 10_000_000, s.ctx());
+    star_atlas::buy_bonus(&mut h, &r, coin::mint_for_testing<SUI>(575_000_000, s.ctx()), 10_000_000, s.ctx());
+    abort 0
+}
+
+/// 10% of the bank must cover 10 prices: 99 SUI is not enough for a 1 SUI bonus.
+#[test, expected_failure(abort_code = 6, location = casino)]
+fun atlas_buy_small_bank() {
+    let mut s = ts::begin(@0x0);
+    random::create_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    casino::init_for_testing(s.ctx());
+    s.next_tx(PLAYER);
+    let mut h = s.take_shared<House>();
+    let r = s.take_shared<Random>();
+    casino::fund(&mut h, coin::mint_for_testing<SUI>(99_000_000_000, s.ctx()), s.ctx());
+    star_atlas::buy_bonus(&mut h, &r, coin::mint_for_testing<SUI>(1_000_000_000, s.ctx()), 10_000_000, s.ctx());
+    abort 0
+}
+
+/// A slot bet is at most bank / 10000: 0.02 SUI at a 200 SUI bank.
+#[test]
+fun slot_bet_at_bank_limit() {
+    let mut s = ts::begin(@0x0);
+    random::create_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    casino::init_for_testing(s.ctx());
+    s.next_tx(PLAYER);
+    let mut h = s.take_shared<House>();
+    let r = s.take_shared<Random>();
+    casino::fund(&mut h, coin::mint_for_testing<SUI>(200_000_000_000, s.ctx()), s.ctx());
+    star_atlas::spin(&mut h, &r, coin::mint_for_testing<SUI>(20_000_000, s.ctx()), s.ctx());
+    ts::return_shared(h); ts::return_shared(r);
+    s.end();
+}
+
+#[test, expected_failure(abort_code = 6, location = casino)]
+fun slot_bet_over_bank_limit() {
+    let mut s = ts::begin(@0x0);
+    random::create_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    casino::init_for_testing(s.ctx());
+    s.next_tx(PLAYER);
+    let mut h = s.take_shared<House>();
+    let r = s.take_shared<Random>();
+    casino::fund(&mut h, coin::mint_for_testing<SUI>(200_000_000_000, s.ctx()), s.ctx());
+    star_atlas::spin(&mut h, &r, coin::mint_for_testing<SUI>(20_000_001, s.ctx()), s.ctx());
     abort 0
 }
 
