@@ -9,6 +9,9 @@ type Tile = { id: number; v: number; c: number; r: number; y: number; st: '' | '
 let nextId = 1;
 const frame = () => new Promise<void>((res) => requestAnimationFrame(() => requestAnimationFrame(() => res())));
 const START = [0, 3, 5, 1, 2, 4, 6, 0, 8, 3, 1, 2, 7, 0, 4, 2, 5, 1, 3, 6, 0, 1, 4, 2, 8, 0, 3, 5, 1, 2];
+// Symbols streaming through the columns until the chain answers: 9 per column, drawn twice for a seamless loop.
+const RAIN = Array.from({ length: COLS }, (_, c) => { const t = Array.from({ length: SCATTER }, (_, k) => (k * [7, 5, 4, 2, 7, 5][c] + c * 4) % SCATTER); return [...t, ...t]; });
+const RAIN_IN = 650; // ms until the stream fills every column (see .og-rain in slots.css)
 const thud = (c: number) => { tone(120 - c * 4, 0.1, { gain: 0.09, slide: 60 }); noise(0.04, 1800, 600, 0.03); };
 const pop = () => { noise(0.18, 900, 5000, 0.07); tone(880, 0.12, { type: 'triangle', gain: 0.05, slide: 1760 }); };
 const orbSound = (k: number) => { tone(660 + k * 110, 0.25, { gain: 0.1 }); tone(1320 + k * 220, 0.2, { type: 'triangle', gain: 0.05, delay: 0.04 }); };
@@ -17,6 +20,7 @@ export function OracleSlot({ ctx }: { ctx: SlotCtx }) {
   const [tiles, setTiles] = useState<Tile[]>(() => START.map((v, k) => ({ id: nextId++, v, c: Math.floor(k / ROWS), r: k % ROWS, y: k % ROWS, st: '', d: 0, anim: false })));
   const { unit } = ctx;
   const { bet, setBet, maxBet } = useBet(ctx);
+  const [rain, setRain] = useState<'' | 'in' | 'out'>('');
   const [spinning, setSpinning] = useState(false);
   const [turbo, setTurbo] = useState(false);
   const [auto, setAuto] = useState(0);
@@ -36,21 +40,25 @@ export function OracleSlot({ ctx }: { ctx: SlotCtx }) {
   const put = (t: Tile[]) => { cur.current = t; setTiles(t); };
 
 
-  /** Board falls out, a new board drops in column by column. */
-  const dropBoard = async (grid: number[]) => {
-    put(cur.current.map((t) => ({ ...t, y: t.r + ROWS + 1, anim: true, d: t.c * 35 + (ROWS - t.r) * 15, st: '', gone: true })));
-    await tl.sleep(320);
+  const fallOut = () => put(cur.current.map((t) => ({ ...t, y: t.r + ROWS + 1, anim: true, d: t.c * 35 + (ROWS - t.r) * 15, st: '', gone: true })));
+
+  /** The old board (or the stream of symbols) falls out, a new board drops in column by column. */
+  const dropBoard = async (grid: number[], fromRain = false) => {
+    if (!fromRain) { fallOut(); await tl.sleep(320); }
     const fresh: Tile[] = grid.map((v, k) => { const c = Math.floor(k / ROWS), r = k % ROWS; return { id: nextId++, v, c, r, y: r - ROWS - 1, st: '', d: 0, anim: false }; });
     put(fresh);
     await frame();
     const hurry = tl.hurried();
-    put(fresh.map((t) => ({ ...t, y: t.r, anim: true, d: hurry ? 0 : t.c * (turbo ? 45 : 80) + (ROWS - 1 - t.r) * 28 })));
-    for (let c = 0; c < COLS; c++) setTimeout(() => thud(c), (hurry ? 0 : c * (turbo ? 45 : 80)) + 380);
+    const lag = fromRain && !hurry ? 110 : 0; // lets the stream leave the column first
+    if (fromRain) setRain(hurry ? '' : 'out');
+    put(fresh.map((t) => ({ ...t, y: t.r, anim: true, d: hurry ? 0 : lag + t.c * (turbo ? 45 : 80) + (ROWS - 1 - t.r) * 28 })));
+    for (let c = 0; c < COLS; c++) setTimeout(() => thud(c), (hurry ? 0 : lag + c * (turbo ? 45 : 80)) + 380);
     const sc = grid.map((v, k) => (v === SCATTER ? Math.floor(k / ROWS) : -1)).filter((c) => c >= 0);
-    sc.forEach((c, n) => setTimeout(() => slotSfx.special(n), c * (turbo ? 45 : 80) + 420));
+    sc.forEach((c, n) => setTimeout(() => slotSfx.special(n), lag + c * (turbo ? 45 : 80) + 420));
     const orbs = grid.map((v, k) => (v >= ORB ? Math.floor(k / ROWS) : -1)).filter((c) => c >= 0);
-    orbs.forEach((c, n) => setTimeout(() => orbSound(n), c * (turbo ? 45 : 80) + 440));
-    await tl.sleep(hurry ? 300 : COLS * (turbo ? 45 : 80) + 560);
+    orbs.forEach((c, n) => setTimeout(() => orbSound(n), lag + c * (turbo ? 45 : 80) + 440));
+    await tl.sleep(hurry ? 300 : lag + COLS * (turbo ? 45 : 80) + 560);
+    if (fromRain) setRain('');
   };
 
   /** Plays the tumbles of one spin; returns pay units (1/100 bet) before multipliers. */
@@ -96,8 +104,11 @@ export function OracleSlot({ ctx }: { ctx: SlotCtx }) {
     setErr(''); setLabels([]); setLast(null); setHud(null); win.set(0); tl.reset();
     setSpinning(true);
     slotSfx.spinStart();
-    // waiting for the chain: tiles shimmer
-    put(cur.current.map((t) => ({ ...t, st: '', anim: false })));
+    // the board starts moving at once and keeps moving until the chain answers
+    const before = cur.current.map((t) => t.v);
+    fallOut();
+    setRain('in');
+    const minSpin = new Promise((res) => setTimeout(res, RAIN_IN));
     let ev;
     try {
       const r = ctx.demo
@@ -106,13 +117,15 @@ export function OracleSlot({ ctx }: { ctx: SlotCtx }) {
       const p = OracleBcs.parse(r.bcs);
       ev = { digest: r.digest, bet: Number(p.bet), cells: p.cells.map(Number), free: Number(p.free), payout: Number(p.payout), capped: p.capped };
     } catch (e) {
-      slotSfx.spinEnd();
       const msg = e instanceof Error ? e.message : String(e);
       setErr(/reject|cancel/i.test(msg) ? 'Подпись отменена.' : /insufficient|balance|gas/i.test(msg) ? 'Недостаточно монет на ставку и комиссию. Нажмите «Получить» вверху.' : msg);
-      setSpinning(false); setAuto(0);
+      setAuto(0);
+      await minSpin;
+      await dropBoard(before, true); // no round was played: the previous board comes back
+      slotSfx.spinEnd(); setSpinning(false);
       return;
     }
-    slotSfx.spinEnd();
+    await minSpin;
     const round = playOracle(ev.cells, ev.free);
     const bm = ev.bet;
     const toSui = (u: number) => (u * bm) / 100 / unit.scale;
@@ -133,7 +146,8 @@ export function OracleSlot({ ctx }: { ctx: SlotCtx }) {
     };
 
     // paid spin
-    await dropBoard(round.spins[0].first);
+    await dropBoard(round.spins[0].first, true);
+    slotSfx.spinEnd();
     const b = round.spins[0];
     const bpay = await tumbles(b, bm, 0, 1);
     total = bpay;
@@ -225,7 +239,12 @@ export function OracleSlot({ ctx }: { ctx: SlotCtx }) {
         </div>
         <div className="og-wrap">
           <div className="og-frame">
-            <div className={`og-grid ${spinning && !hud && tiles.every((t) => !t.anim) ? 'waiting' : ''}`}>
+            <div className="og-grid">
+              {rain && RAIN.map((tape, c) => (
+                <div key={`rain${c}`} className={`og-rain ${rain}`} style={{ left: `${(c * 100) / COLS}%`, animationDelay: `${rain === 'in' ? 210 + c * 35 : c * (turbo ? 45 : 80)}ms` }}>
+                  <div className="og-tape">{tape.map((v, k) => <div key={k}><img src={ORACLE_IMG[v]} alt="" draggable={false} /></div>)}</div>
+                </div>
+              ))}
               {tiles.map((t) => (
                 <div key={t.id} className={`og-tile ${t.st} ${t.gone ? 'gone' : ''}`}
                   style={{ left: `${(t.c * 100) / COLS}%`, top: `${(t.y * 100) / ROWS}%`, transition: t.anim ? undefined : 'none', transitionDelay: t.anim ? `${t.d}ms` : undefined }}>
