@@ -6,3 +6,4 @@ casino/build/
 tools/slots/exactbook
 deploy/bytecode.json
 node_modules
+deploy/aff-player.key

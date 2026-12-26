@@ -3,6 +3,7 @@
 /// the bankroll. House edge is 2% on every game.
 module casino::casino;
 
+use casino::affiliate;
 use sui::balance::{Self, Balance};
 use sui::coin::{Self, Coin};
 use sui::event;
@@ -155,6 +156,7 @@ fun settle(
     house.wagered = house.wagered + amount;
 
     let player = ctx.sender();
+    affiliate::record(&mut house.id, player, amount, if (won) payout else 0);
     // Losing path costs less gas than winning path, so a player cannot
     // profit by setting a gas budget that aborts only losing outcomes.
     if (won) {
@@ -173,7 +175,7 @@ const SLOT_MIN_CAP_X: u64 = 100;
 
 /// Takes a slot bet into the bank. Returns (bet amount, max payout for this
 /// round). The max payout is fixed before randomness is drawn: 10% of the bank.
-public(package) fun slot_open(house: &mut House, bet: Coin<SUI>, max_bet: u64): (u64, u64) {
+public(package) fun slot_open(house: &mut House, bet: Coin<SUI>, max_bet: u64, ctx: &TxContext): (u64, u64) {
     assert!(!house.paused, EPaused);
     let amount = bet.value();
     assert!(amount >= MIN_BET, EBetTooSmall);
@@ -183,12 +185,13 @@ public(package) fun slot_open(house: &mut House, bet: Coin<SUI>, max_bet: u64): 
     house.bank.join(bet.into_balance());
     house.bets = house.bets + 1;
     house.wagered = house.wagered + amount;
+    affiliate::record(&mut house.id, ctx.sender(), amount, 0);
     (amount, cap)
 }
 
 /// Like `slot_open`, for purchases (bonus buy): the stake may be up to
 /// `max_bet`, and the bank-based cap must be at least `min_cap_x` stakes.
-public(package) fun slot_open_x(house: &mut House, bet: Coin<SUI>, max_bet: u64, min_cap_x: u64): (u64, u64) {
+public(package) fun slot_open_x(house: &mut House, bet: Coin<SUI>, max_bet: u64, min_cap_x: u64, ctx: &TxContext): (u64, u64) {
     assert!(!house.paused, EPaused);
     let amount = bet.value();
     assert!(amount >= MIN_BET, EBetTooSmall);
@@ -198,6 +201,7 @@ public(package) fun slot_open_x(house: &mut House, bet: Coin<SUI>, max_bet: u64,
     house.bank.join(bet.into_balance());
     house.bets = house.bets + 1;
     house.wagered = house.wagered + amount;
+    affiliate::record(&mut house.id, ctx.sender(), amount, 0);
     (amount, cap)
 }
 
@@ -206,8 +210,35 @@ public(package) fun slot_open_x(house: &mut House, bet: Coin<SUI>, max_bet: u64,
 public(package) fun slot_pay(house: &mut House, payout: u64, ctx: &mut TxContext) {
     if (payout > 0) {
         house.paid_out = house.paid_out + payout;
+        affiliate::record(&mut house.id, ctx.sender(), 0, payout);
         transfer::public_transfer(coin::take(&mut house.bank, payout, ctx), ctx.sender());
     }
+}
+
+// === Affiliate program (revenue share), see `casino::affiliate` ===
+
+/// Binds the sender to the address that referred them. Once per player.
+public fun bind_referrer(house: &mut House, referrer: address, ctx: &TxContext) {
+    affiliate::bind(&mut house.id, ctx.sender(), referrer);
+}
+
+/// Pays the sender's claimable affiliate commission from the bank.
+public fun claim_commission(house: &mut House, ctx: &mut TxContext) {
+    let amount = affiliate::take_claimable(&mut house.id, ctx.sender());
+    house.paid_out = house.paid_out + amount;
+    transfer::public_transfer(coin::take(&mut house.bank, amount, ctx), ctx.sender());
+}
+
+/// Revenue share in basis points (3000 = 30%), at most 50%.
+public fun set_affiliate_share(_: &AdminCap, house: &mut House, bps: u64) {
+    affiliate::set_share(&mut house.id, bps);
+}
+
+public fun affiliate_share(house: &House): u64 { affiliate::share_bps(&house.id) }
+public fun referrer_of(house: &House, player: address): Option<address> { affiliate::referrer_of(&house.id, player) }
+/// (players, bets, wagered, won_by_players, claimable, claimed)
+public fun affiliate_stats(house: &House, referrer: address): (u64, u64, u64, u64, u64, u64) {
+    affiliate::stats(&house.id, referrer)
 }
 
 #[test_only]

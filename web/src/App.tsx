@@ -20,6 +20,8 @@ import { ORACLE_IMG } from './slots/oracleArt';
 import { SYM_IMG as ATLAS_IMG } from './slots/atlasArt';
 import type { SlotCtx } from './slots/slotKit';
 import './slots/slots.css';
+import { Partners } from './Partners';
+import { addBind, readReferrer, storedRef } from './referral';
 
 type Game = 'coin' | 'dice' | 'crash' | 'atlas' | 'prism' | 'oracle';
 const SLOTS: Game[] = ['atlas', 'prism', 'oracle'];
@@ -31,6 +33,9 @@ const GAMES: { id: Game; name: string; tag: string }[] = [
   { id: 'prism', name: 'Призма', tag: 'слот · повторы' },
   { id: 'oracle', name: 'Небесный оракул', tag: 'слот · множители' },
 ];
+type View = 'lobby' | 'game' | 'partners';
+const ALL: Game[] = ['coin', 'dice', 'crash', 'atlas', 'prism', 'oracle'];
+const viewOf = (h: string): View => { const k = h.slice(1); return k === 'partners' ? 'partners' : (ALL as string[]).includes(k) ? 'game' : 'lobby'; };
 const FEED_NAME: Record<number, string> = { 0: 'Монетка', 1: 'Кости', 2: 'Краш', 10: 'Звёздный атлас', 11: 'Призма', 12: 'Небесный оракул' };
 
 const HouseBcs = bcs.struct('House', {
@@ -91,8 +96,10 @@ export default function App() {
   const [balance, setBalance] = useState<number | null>(null);
   const [game, setGame] = useState<Game>(() => {
     const h = location.hash.slice(1);
-    return (['dice', 'crash', 'atlas', 'prism', 'oracle'] as string[]).includes(h) ? (h as Game) : 'coin';
+    return (ALL as string[]).includes(h) ? (h as Game) : 'atlas';
   });
+  const [view, setView] = useState<View>(() => viewOf(location.hash));
+  const [referrer, setReferrer] = useState<string | null | undefined>(undefined);
   const [amount, setAmount] = useState('0.1');
   const [side, setSide] = useState(0);
   const [target, setTarget] = useState(49);
@@ -127,13 +134,35 @@ export default function App() {
   useEffect(() => { loadBalance().catch(() => {}); const t = setInterval(() => loadBalance().catch(() => {}), 10000); return () => clearInterval(t); }, [loadBalance]);
   useEffect(() => { refreshFeed(); const t = setInterval(refreshFeed, 8000); return () => clearInterval(t); }, [refreshFeed]);
 
-  useEffect(() => { document.querySelector('.game-card.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [game]);
+  useEffect(() => {
+    const on = () => {
+      const v = viewOf(location.hash); setView(v);
+      if (v === 'game') setGame(location.hash.slice(1) as Game);
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
 
-  const pickGame = (g: Game) => {
-    if (phase !== 'idle') return;
-    sfx.click(); setGame(g); setLast(null); setError('');
-    location.hash = g;
+  // affiliate: who referred this player (null = nobody yet)
+  const loadReferrer = useCallback(async () => {
+    if (!account) return setReferrer(undefined);
+    setReferrer(await readReferrer(client, account.address));
+  }, [client, account]);
+  useEffect(() => { loadReferrer().catch(() => {}); }, [loadReferrer]);
+  /** Adds the one-time referral binding in front of the first bet. */
+  const withRef = (tx: Transaction) => {
+    const r = storedRef();
+    if (account && referrer === null && r && r !== account.address.toLowerCase()) { addBind(tx, r); return true; }
+    return false;
   };
+
+  const go = (to: Game | 'partners' | '') => {
+    if (phase !== 'idle') return;
+    sfx.click(); setLast(null); setError('');
+    location.hash = to;
+  };
+  const pickGame = (g: Game) => go(g);
 
   const onDone = useCallback(() => {
     setPending((b) => {
@@ -173,11 +202,12 @@ export default function App() {
     setError(''); setBusy(true); setLast(null); setPhase('wait'); sfx.bet();
     try {
       const tx = new Transaction();
+      const bound = withRef(tx);
       const coin = coinWithBalance({ balance: BigInt(Math.round(amountNum * MIST)) });
       const args = [tx.object(HOUSE), tx.object.random(), coin];
-      if (game === 'coin') tx.moveCall({ target: `${PACKAGE}::casino::coin_flip`, arguments: [...args, tx.pure.u8(side)] });
-      if (game === 'dice') tx.moveCall({ target: `${PACKAGE}::casino::dice`, arguments: [...args, tx.pure.u8(target)] });
-      if (game === 'crash') tx.moveCall({ target: `${PACKAGE}::casino::crash`, arguments: [...args, tx.pure.u64(crashTarget)] });
+      if (game === 'coin') tx.moveCall({ target: `${LATEST}::casino::coin_flip`, arguments: [...args, tx.pure.u8(side)] });
+      if (game === 'dice') tx.moveCall({ target: `${LATEST}::casino::dice`, arguments: [...args, tx.pure.u8(target)] });
+      if (game === 'crash') tx.moveCall({ target: `${LATEST}::casino::crash`, arguments: [...args, tx.pure.u64(crashTarget)] });
       const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
       if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
       const digest = res.Transaction.digest;
@@ -188,6 +218,7 @@ export default function App() {
       setPending({ game: p.game, bet: Number(p.bet), choice: Number(p.choice), result: Number(p.result), won: p.won, payout: Number(p.payout), digest });
       setPhase('reveal');
       loadHouse(); loadBalance();
+      if (bound) loadReferrer().catch(() => {});
     } catch (e) {
       setPhase('idle');
       const msg = e instanceof Error ? e.message : String(e);
@@ -223,6 +254,7 @@ export default function App() {
     async run(fn, betMist, event, extraU64) {
       const tx = new Transaction();
       tx.setGasBudget(fn.startsWith('oracle') ? 100_000_000 : 20_000_000);
+      const bound = withRef(tx);
       tx.moveCall({ target: `${LATEST}::${fn}`, arguments: [tx.object(HOUSE), tx.object.random(), coinWithBalance({ balance: betMist }), ...(extraU64 !== undefined ? [tx.pure.u64(extraU64)] : [])] });
       const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
       if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
@@ -231,6 +263,7 @@ export default function App() {
       const ev = (full.Transaction?.events || []).find((e) => e.eventType.endsWith(`::${event}`));
       if (!ev) throw new Error('Нет результата в транзакции');
       loadBalance().catch(() => {});
+      if (bound) loadReferrer().catch(() => {});
       return { digest, bcs: ev.bcs };
     },
     after: () => { loadHouse().catch(() => {}); loadBalance().catch(() => {}); refreshFeed(); },
@@ -242,14 +275,33 @@ export default function App() {
   const canPlay = !!account && valid && !busy && phase === 'idle' && !house?.paused;
   const idle = phase === 'idle';
 
+  const meta = GAMES.find((g) => g.id === game)!;
+  const tile = (g: (typeof GAMES)[number]) => (
+    <button key={g.id} className={`tile t-${g.id}`} onClick={() => pickGame(g.id)} disabled={!idle}>
+      <span className="tile-art"><GameArt id={g.id} /></span>
+      <span className="tile-txt"><b>{g.name}</b><i>{g.tag}</i></span>
+      <span className="tile-play">Играть</span>
+    </button>
+  );
+  const navItem = (to: Game | 'partners' | '', label: string, icon: React.ReactNode, on: boolean) => (
+    <a key={label} href={`#${to}`} className={`nav-item ${on ? 'on' : ''}`} onClick={(e) => { e.preventDefault(); go(to); }}>
+      <span className="ni-ico">{icon}</span><span className="ni-txt">{label}</span>
+    </a>
+  );
+  const ico = (d: string) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
+  const I_HOME = 'M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z';
+  const I_SLOT = 'M4 5h16v14H4zM9 5v14M15 5v14';
+  const I_DICE = 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 9h.01M15 15h.01M12 12h.01';
+  const I_PART = 'M16 11a4 4 0 10-8 0M4 20c0-3 3.6-5 8-5s8 2 8 5M18 4l2 2-2 2M20 6h-5';
+
   return (
     <div className="app">
       <header className="top">
-        <div className="brand">
+        <a className="brand" href="#" onClick={(e) => { e.preventDefault(); go(''); }}>
           <span className="mark">S</span>
           <span className="name">Sui<b>Casino</b></span>
           <span className="net">testnet</span>
-        </div>
+        </a>
         <div className="top-right">
           {account && (
             <div className="wallet-pill">
@@ -272,155 +324,208 @@ export default function App() {
       </header>
       {faucet.state === 'err' && <div className="banner err">Кран: {faucet.msg}. <button onClick={getSui}>Ещё раз</button></div>}
       {faucet.state === 'work' && <div className="banner">Получаем тестовые SUI: браузер решает задачу крана, обычно 20–60 секунд. Можно играть дальше.</div>}
+      {faucet.state === 'work' && <div className="banner">Получаем тестовые SUI: браузер решает задачу крана, обычно 20–60 секунд. Можно играть дальше.</div>}
 
-      <main className="layout">
-        <nav className="lobby" aria-label="Игры">
-          {GAMES.map((g) => (
-            <button key={g.id} className={`game-card ${game === g.id ? 'on' : ''}`} onClick={() => pickGame(g.id)} disabled={!idle && game !== g.id}>
-              <GameArt id={g.id} />
-              <span className="gc-name">{g.name}</span>
-              <span className="gc-tag">{g.tag}</span>
-            </button>
-          ))}
-        </nav>
+      <div className="shell">
+        <aside className="side" aria-label="Меню">
+          {navItem('', 'Лобби', ico(I_HOME), view === 'lobby')}
+          <div className="side-h">Слоты</div>
+          {GAMES.filter((g) => SLOTS.includes(g.id)).map((g) => navItem(g.id, g.name, <img src={g.id === 'atlas' ? ATLAS_IMG[9] : g.id === 'prism' ? PRISM_IMG[7] : ORACLE_IMG[9]} alt="" />, view === 'game' && game === g.id))}
+          <div className="side-h">Игры казино</div>
+          {GAMES.filter((g) => !SLOTS.includes(g.id)).map((g) => navItem(g.id, g.name, ico(g.id === 'coin' ? 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v10' : g.id === 'dice' ? I_DICE : 'M4 19C10 18 15 13 19 5M15 5h4v4'), view === 'game' && game === g.id))}
+          <div className="side-h">Заработать</div>
+          {navItem('partners', 'Партнёрам', ico(I_PART), view === 'partners')}
+        </aside>
 
+        <main className="main">
+          {view === 'lobby' && (
+            <>
+              <div className="promos">
+                <div className="promo pr-main">
+                  <div className="promo-txt">
+                    <span className="p-kicker">Всё в блокчейне Sui</span>
+                    <h1>Казино, которое нельзя подкрутить</h1>
+                    <p>Каждая ставка — транзакция смарт-контракта, случайное число выдаёт сам блокчейн. Любой спин можно проверить.</p>
+                    <button className="cta" onClick={() => pickGame('atlas')}>Играть в «Звёздный атлас»</button>
+                  </div>
+                  <img className="promo-art" src={ATLAS_IMG[9]} alt="" />
+                </div>
+                <div className="promo pr-aff">
+                  <div className="promo-txt">
+                    <span className="p-kicker">Партнёрская программа</span>
+                    <h2>30% дохода казино с ваших игроков</h2>
+                    <p>Выплаты прямо из контракта, пожизненно.</p>
+                    <button className="cta ghost" onClick={() => go('partners')}>Получить ссылку</button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="row-h"><h2>Слоты</h2><span>{GAMES.filter((g) => SLOTS.includes(g.id)).length} игры</span></div>
+              <div className="tiles">{GAMES.filter((g) => SLOTS.includes(g.id)).map(tile)}</div>
+              <div className="row-h"><h2>Игры казино</h2><span>преимущество казино 2%</span></div>
+              <div className="tiles">{GAMES.filter((g) => !SLOTS.includes(g.id)).map(tile)}</div>
+            </>
+          )}
+
+          {view === 'game' && (
+            <>
+              <div className="crumbs">
+                <button className="back" onClick={() => go('')} disabled={!idle}>← Лобби</button>
+                <h1>{meta.name}</h1><span className="crumb-tag">{meta.tag}</span>
+              </div>
         {isSlot ? (
-          <section className="table slot-table">
-            {game === 'atlas' && <AtlasSlot ctx={slotCtx} />}
-            {game === 'prism' && <PrismSlot ctx={slotCtx} />}
-            {game === 'oracle' && <OracleSlot ctx={slotCtx} />}
-          </section>
-        ) : (
-        <section className="table">
-          <div className="stage-wrap">
-            {game === 'coin' && <CoinStage phase={phase} outcome={outcome} side={side} onDone={onDone} />}
-            {game === 'dice' && <DiceStage phase={phase} outcome={outcome} target={target} setTarget={setTarget} recent={recentRolls} onDone={onDone} />}
-            {game === 'crash' && <CrashStage phase={phase} outcome={outcome} target={crashOk && crashTarget ? crashTarget : 200} onDone={onDone} />}
-            {winPop && (
-              <div className="win-pop" key={winPop.key}>
-                <span className="wp-mult">{winPop.mult}</span>
-                <span className="wp-amt">+{fmt(sui(winPop.amount), 4)} SUI</span>
-              </div>
-            )}
-            {last && idle && (
-              <a className={`verify ${last.won ? 'win' : 'lose'}`} href={`${EXPLORER}/tx/${last.digest}`} target="_blank" rel="noreferrer">
-                {last.won ? `Выигрыш +${fmt(sui(last.payout), 4)} SUI` : `Проигрыш −${fmt(sui(last.bet), 4)} SUI`} · проверить ↗
-              </a>
-            )}
-          </div>
-
-          <div className="controls">
-            <div className="field">
-              <div className="field-head"><label htmlFor="amt">Ставка</label><span>макс. {fmt(sui(maxBet), 3)} SUI</span></div>
-              <div className="amount">
-                <input id="amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={!idle} />
-                <span className="suffix">SUI</span>
-                <button onClick={() => setAmt(amountNum / 2)} disabled={!idle}>½</button>
-                <button onClick={() => setAmt(amountNum * 2)} disabled={!idle}>2×</button>
-                <button onClick={() => setAmt(sui(maxBet))} disabled={!idle}>Макс</button>
-              </div>
-            </div>
-
-            {game === 'coin' && (
-              <div className="field">
-                <div className="field-head"><label>Сторона</label></div>
-                <div className="sides">
-                  {['Орёл', 'Решка'].map((n, i) => (
-                    <button key={n} className={side === i ? 'on' : ''} disabled={!idle} onClick={() => { sfx.click(); setSide(i); }}>
-                      <span className={`dot ${i ? 't' : 'h'}`} />{n}
-                    </button>
-                  ))}
+            <section className="table slot-table">
+              {game === 'atlas' && <AtlasSlot ctx={slotCtx} />}
+              {game === 'prism' && <PrismSlot ctx={slotCtx} />}
+              {game === 'oracle' && <OracleSlot ctx={slotCtx} />}
+            </section>
+          ) : (
+          <section className="table">
+            <div className="stage-wrap">
+              {game === 'coin' && <CoinStage phase={phase} outcome={outcome} side={side} onDone={onDone} />}
+              {game === 'dice' && <DiceStage phase={phase} outcome={outcome} target={target} setTarget={setTarget} recent={recentRolls} onDone={onDone} />}
+              {game === 'crash' && <CrashStage phase={phase} outcome={outcome} target={crashOk && crashTarget ? crashTarget : 200} onDone={onDone} />}
+              {winPop && (
+                <div className="win-pop" key={winPop.key}>
+                  <span className="wp-mult">{winPop.mult}</span>
+                  <span className="wp-amt">+{fmt(sui(winPop.amount), 4)} SUI</span>
                 </div>
-              </div>
-            )}
-
-            {game === 'crash' && (
+              )}
+              {last && idle && (
+                <a className={`verify ${last.won ? 'win' : 'lose'}`} href={`${EXPLORER}/tx/${last.digest}`} target="_blank" rel="noreferrer">
+                  {last.won ? `Выигрыш +${fmt(sui(last.payout), 4)} SUI` : `Проигрыш −${fmt(sui(last.bet), 4)} SUI`} · проверить ↗
+                </a>
+              )}
+            </div>
+  
+            <div className="controls">
               <div className="field">
-                <div className="field-head"><label htmlFor="cx">Забрать на</label><span>1.01× – 100×</span></div>
+                <div className="field-head"><label htmlFor="amt">Ставка</label><span>макс. {fmt(sui(maxBet), 3)} SUI</span></div>
                 <div className="amount">
-                  <input id="cx" inputMode="decimal" value={crashX} onChange={(e) => setCrashX(e.target.value)} disabled={!idle} />
-                  <span className="suffix">×</span>
-                </div>
-                <div className="chips">
-                  {[1.5, 2, 3, 5, 10].map((v) => (
-                    <button key={v} disabled={!idle} onClick={() => { sfx.click(); setCrashX(v.toFixed(2)); }}>{v}×</button>
-                  ))}
+                  <input id="amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={!idle} />
+                  <span className="suffix">SUI</span>
+                  <button onClick={() => setAmt(amountNum / 2)} disabled={!idle}>½</button>
+                  <button onClick={() => setAmt(amountNum * 2)} disabled={!idle}>2×</button>
+                  <button onClick={() => setAmt(sui(maxBet))} disabled={!idle}>Макс</button>
                 </div>
               </div>
-            )}
-
-            <div className="odds">
-              <div><span>Шанс</span><b>{fmt(chance, 2)}%</b></div>
-              <div><span>Множитель</span><b>{fmt(multiplier, 4)}×</b></div>
-              <div><span>Выигрыш</span><b>{fmt(amountNum * multiplier, 4)}</b></div>
+  
+              {game === 'coin' && (
+                <div className="field">
+                  <div className="field-head"><label>Сторона</label></div>
+                  <div className="sides">
+                    {['Орёл', 'Решка'].map((n, i) => (
+                      <button key={n} className={side === i ? 'on' : ''} disabled={!idle} onClick={() => { sfx.click(); setSide(i); }}>
+                        <span className={`dot ${i ? 't' : 'h'}`} />{n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+  
+              {game === 'crash' && (
+                <div className="field">
+                  <div className="field-head"><label htmlFor="cx">Забрать на</label><span>1.01× – 100×</span></div>
+                  <div className="amount">
+                    <input id="cx" inputMode="decimal" value={crashX} onChange={(e) => setCrashX(e.target.value)} disabled={!idle} />
+                    <span className="suffix">×</span>
+                  </div>
+                  <div className="chips">
+                    {[1.5, 2, 3, 5, 10].map((v) => (
+                      <button key={v} disabled={!idle} onClick={() => { sfx.click(); setCrashX(v.toFixed(2)); }}>{v}×</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+  
+              <div className="odds">
+                <div><span>Шанс</span><b>{fmt(chance, 2)}%</b></div>
+                <div><span>Множитель</span><b>{fmt(multiplier, 4)}×</b></div>
+                <div><span>Выигрыш</span><b>{fmt(amountNum * multiplier, 4)}</b></div>
+              </div>
+  
+              {account ? (
+                <button className="play" disabled={!canPlay} onClick={play}>
+                  {phase === 'wait' && <span className="spinner" />}
+                  {phase === 'wait' ? 'Подтверждаем в блокчейне' : phase === 'reveal' ? 'Смотрим…' : 'Сделать ставку'}
+                </button>
+              ) : (
+                <div className="connect-cta"><p>Подключите кошелёк, чтобы играть</p><ConnectButton /></div>
+              )}
+              {account && !valid && idle && <p className="hint">{!crashOk ? 'Множитель от 1.01 до 100.' : `Ставка от ${MIN_BET} до ${fmt(sui(maxBet), 3)} SUI.`}</p>}
+              {error && <p className="err-text">{error}</p>}
             </div>
+          </section>
+          )}
+            </>
+          )}
 
-            {account ? (
-              <button className="play" disabled={!canPlay} onClick={play}>
-                {phase === 'wait' && <span className="spinner" />}
-                {phase === 'wait' ? 'Подтверждаем в блокчейне' : phase === 'reveal' ? 'Смотрим…' : 'Сделать ставку'}
-              </button>
-            ) : (
-              <div className="connect-cta"><p>Подключите кошелёк, чтобы играть</p><ConnectButton /></div>
-            )}
-            {account && !valid && idle && <p className="hint">{!crashOk ? 'Множитель от 1.01 до 100.' : `Ставка от ${MIN_BET} до ${fmt(sui(maxBet), 3)} SUI.`}</p>}
-            {error && <p className="err-text">{error}</p>}
-          </div>
-        </section>
-        )}
+          {view === 'partners' && <Partners referrer={referrer} onBalance={() => { loadBalance().catch(() => {}); loadHouse().catch(() => {}); }} />}
 
+          {view !== 'partners' && (
+            <>
         <section className="feed">
-          <div className="feed-head">
-            <h2>Ставки</h2>
-            <div className="seg">
-              <button className={feedTab === 'all' ? 'on' : ''} onClick={() => setFeedTab('all')}>Все</button>
-              <button className={feedTab === 'mine' ? 'on' : ''} onClick={() => setFeedTab('mine')} disabled={!account}>Мои</button>
-            </div>
-            <span className="live"><i />в реальном времени</span>
-          </div>
-          <div className="scroll">
-            <table>
-              <thead><tr><th>Игра</th><th>Игрок</th><th>Ставка</th><th>Итог</th><th>Множ.</th><th>Выплата</th></tr></thead>
-              <tbody>
-                {feedRows.map((f) => (
-                  <tr key={f.id} className={f.player === account?.address ? 'me' : ''}>
-                    <td>{FEED_NAME[f.game]}</td>
-                    <td>{short(f.player)}</td>
-                    <td>{fmt(sui(f.bet), 3)}</td>
-                    <td><a href={`${EXPLORER}/tx/${f.digest}`} target="_blank" rel="noreferrer">{resultText(f)}</a></td>
-                    <td className={f.won ? 'win' : 'lose'}>{multText(f)}</td>
-                    <td className={f.payout > f.bet ? 'win' : 'lose'}>{f.payout > f.bet ? `+${fmt(sui(f.payout - f.bet), 3)}` : `−${fmt(sui(f.bet - f.payout), 3)}`}</td>
-                  </tr>
-                ))}
-                {!feedRows.length && <tr><td colSpan={6} className="empty">Пока нет ставок</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </section>
+              <div className="feed-head">
+                <h2>Ставки</h2>
+                <div className="seg">
+                  <button className={feedTab === 'all' ? 'on' : ''} onClick={() => setFeedTab('all')}>Все</button>
+                  <button className={feedTab === 'mine' ? 'on' : ''} onClick={() => setFeedTab('mine')} disabled={!account}>Мои</button>
+                </div>
+                <span className="live"><i />в реальном времени</span>
+              </div>
+              <div className="scroll">
+                <table>
+                  <thead><tr><th>Игра</th><th>Игрок</th><th>Ставка</th><th>Итог</th><th>Множ.</th><th>Выплата</th></tr></thead>
+                  <tbody>
+                    {feedRows.map((f) => (
+                      <tr key={f.id} className={f.player === account?.address ? 'me' : ''}>
+                        <td>{FEED_NAME[f.game]}</td>
+                        <td>{short(f.player)}</td>
+                        <td>{fmt(sui(f.bet), 3)}</td>
+                        <td><a href={`${EXPLORER}/tx/${f.digest}`} target="_blank" rel="noreferrer">{resultText(f)}</a></td>
+                        <td className={f.won ? 'win' : 'lose'}>{multText(f)}</td>
+                        <td className={f.payout > f.bet ? 'win' : 'lose'}>{f.payout > f.bet ? `+${fmt(sui(f.payout - f.bet), 3)}` : `−${fmt(sui(f.bet - f.payout), 3)}`}</td>
+                      </tr>
+                    ))}
+                    {!feedRows.length && <tr><td colSpan={6} className="empty">Пока нет ставок</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
 
         <section className="info">
-          <div className="stats">
-            <div className="stat"><span>Банк казино</span><b>{house ? fmt(sui(house.bank), 2) : '…'} SUI</b></div>
-            <div className="stat"><span>Ставок сыграно</span><b>{house ? fmt(house.bets, 0) : '…'}</b></div>
-            <div className="stat"><span>Оборот</span><b>{house ? fmt(sui(house.wagered), 1) : '…'} SUI</b></div>
-            <div className="stat"><span>Преимущество казино</span><b>{isSlot ? '3,7%' : '2%'}</b></div>
-          </div>
-          <details className="about">
-            <summary>Как играть и почему это честно</summary>
-            <ol>
-              <li>Подключите кошелёк: MetaMask (расширение в Chrome, Brave или Firefox, при первом входе он попросит установить дополнение «Sui»), Slush (вход через Google) или «Кошелёк в браузере» без установки.</li>
-              <li>Нажмите «Получить SUI» вверху: это бесплатные тестовые монеты, не настоящие деньги.</li>
-              <li>Выберите игру и ставку. Результат приходит из блокчейна за 1–2 секунды.</li>
-            </ol>
-            <p>Каждая ставка — одна транзакция в смарт-контракте на Move в сети Sui testnet. Случайное число выдаёт сам блокчейн (Sui Randomness), его не может подменить ни игрок, ни казино. Любой результат можно проверить по ссылке на транзакцию.</p>
-            <p className="links">
-              <a href={`${EXPLORER}/object/${PACKAGE}`} target="_blank" rel="noreferrer">Контракт</a>
-              <a href={`${EXPLORER}/object/${HOUSE}`} target="_blank" rel="noreferrer">Банк казино</a>
-              <a href="https://github.com/RTFGX/sui-casino" target="_blank" rel="noreferrer">Код</a>
-            </p>
-          </details>
-        </section>
-      </main>
+              <div className="stats">
+                <div className="stat"><span>Банк казино</span><b>{house ? fmt(sui(house.bank), 2) : '…'} SUI</b></div>
+                <div className="stat"><span>Ставок сыграно</span><b>{house ? fmt(house.bets, 0) : '…'}</b></div>
+                <div className="stat"><span>Оборот</span><b>{house ? fmt(sui(house.wagered), 1) : '…'} SUI</b></div>
+                <div className="stat"><span>Преимущество казино</span><b>{isSlot ? '3,7%' : '2%'}</b></div>
+              </div>
+              <details className="about">
+                <summary>Как играть и почему это честно</summary>
+                <ol>
+                  <li>Подключите кошелёк: MetaMask (расширение в Chrome, Brave или Firefox, при первом входе он попросит установить дополнение «Sui»), Slush (вход через Google) или «Кошелёк в браузере» без установки.</li>
+                  <li>Нажмите «Получить SUI» вверху: это бесплатные тестовые монеты, не настоящие деньги.</li>
+                  <li>Выберите игру и ставку. Результат приходит из блокчейна за 1–2 секунды.</li>
+                </ol>
+                <p>Каждая ставка — одна транзакция в смарт-контракте на Move в сети Sui testnet. Случайное число выдаёт сам блокчейн (Sui Randomness), его не может подменить ни игрок, ни казино. Любой результат можно проверить по ссылке на транзакцию.</p>
+                <p className="links">
+                  <a href={`${EXPLORER}/object/${PACKAGE}`} target="_blank" rel="noreferrer">Контракт</a>
+                  <a href={`${EXPLORER}/object/${HOUSE}`} target="_blank" rel="noreferrer">Банк казино</a>
+                  <a href="https://github.com/RTFGX/sui-casino" target="_blank" rel="noreferrer">Код</a>
+                </p>
+              </details>
+            </section>
+            </>
+          )}
+        </main>
+      </div>
+
+      <nav className="tabbar" aria-label="Разделы">
+        {navItem('', 'Лобби', ico(I_HOME), view === 'lobby')}
+        {navItem('atlas', 'Слоты', ico(I_SLOT), view === 'game' && SLOTS.includes(game))}
+        {navItem('coin', 'Игры', ico(I_DICE), view === 'game' && !SLOTS.includes(game))}
+        {navItem('partners', 'Партнёрам', ico(I_PART), view === 'partners')}
+      </nav>
       <footer className="foot">Sui Casino · тестовая сеть Sui, без реальных денег</footer>
     </div>
   );

@@ -41,7 +41,7 @@ public struct Tables has drop { strips: vector<u8>, lens: vector<u64>, offs: vec
 fun tables(): Tables { Tables { strips: STRIPS, lens: LENS, offs: OFFS, pay: PAY, lines: LINES } }
 
 entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContext) {
-    let (amount, cap) = casino::slot_open(house, bet, MAX_BET);
+    let (amount, cap) = casino::slot_open(house, bet, MAX_BET, ctx);
     let mut g = new_generator(r, ctx);
     let t = tables();
     let mut stops = vector[];
