@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentAccount, useCurrentClient, useDAppKit } from '@mysten/dapp-kit-react';
 import { ConnectButton } from '@mysten/dapp-kit-react/ui';
 import { Transaction, coinWithBalance } from '@mysten/sui/transactions';
@@ -118,17 +118,32 @@ export default function App() {
 
   const outcome: Outcome = pending ?? last;
 
+  // The contract settles a round in one transaction, before its animation starts. While a round is
+  // being shown, the balance, bank and bet feed stay frozen, so none of them reveals the result early.
+  const round = useRef<{ address: string; digest?: string } | null>(null);
+
   const loadHouse = useCallback(async () => {
+    if (round.current) return;
     const [{ object }, paused] = await Promise.all([client.core.getObject({ objectId: HOUSE, include: { content: true } }), readPaused(client)]);
     const h = HouseBcs.parse(object.content!);
     setHouse({ bank: Number(h.bank), maxBet: Number(h.max_bet), paused, bets: Number(h.bets), wagered: Number(h.wagered), paid: Number(h.paid_out) });
   }, [client]);
   const loadBalance = useCallback(async () => {
     if (!account) return setBalance(null);
+    if (round.current?.address === account.address) return;
     const { balance } = await client.core.getBalance({ owner: account.address });
     setBalance(Number(balance.balance));
   }, [client, account]);
-  const refreshFeed = useCallback(() => { loadFeed(client).then(setFeed).catch(() => {}); }, [client]);
+  const refreshFeed = useCallback(() => { if (!round.current) loadFeed(client).then(setFeed).catch(() => {}); }, [client]);
+
+  /** The round has been shown (or failed): refresh everything that was frozen. */
+  const endRound = useCallback(() => {
+    if (!round.current) return;
+    round.current = null;
+    loadHouse().catch(() => {}); loadBalance().catch(() => {}); refreshFeed();
+  }, [loadHouse, loadBalance, refreshFeed]);
+  // Leaving a game stops its animation, so nothing is left to wait for.
+  useEffect(() => { endRound(); }, [view, game]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { loadHouse().catch(() => {}); const t = setInterval(() => loadHouse().catch(() => {}), 15000); return () => clearInterval(t); }, [loadHouse]);
   useEffect(() => { loadBalance().catch(() => {}); const t = setInterval(() => loadBalance().catch(() => {}), 10000); return () => clearInterval(t); }, [loadBalance]);
@@ -179,8 +194,8 @@ export default function App() {
       return null;
     });
     setPhase('idle');
-    refreshFeed();
-  }, [refreshFeed]);
+    endRound();
+  }, [endRound]);
 
   useEffect(() => { if (!winPop) return; const t = setTimeout(() => setWinPop(null), 2200); return () => clearTimeout(t); }, [winPop]);
 
@@ -199,6 +214,7 @@ export default function App() {
 
   async function play() {
     if (!account || !valid) return;
+    round.current = { address: account.address };
     setError(''); setBusy(true); setLast(null); setPhase('wait'); sfx.bet();
     try {
       const tx = new Transaction();
@@ -219,10 +235,10 @@ export default function App() {
       const p = BetBcs.parse(ev.bcs);
       setPending({ game: p.game, bet: Number(p.bet), choice: Number(p.choice), result: Number(p.result), won: p.won, payout: Number(p.payout), digest });
       setPhase('reveal');
-      loadHouse(); loadBalance();
       if (bound) loadReferrer().catch(() => {});
     } catch (e) {
       setPhase('idle');
+      endRound();
       const msg = e instanceof Error ? e.message : String(e);
       setError(/reject|cancel/i.test(msg) ? 'Подпись отменена.' : /insufficient|balance/i.test(msg) ? 'Недостаточно SUI. Нажмите «Получить SUI» вверху.' : msg);
     } finally {
@@ -254,22 +270,30 @@ export default function App() {
     explorer: EXPLORER,
     demo: (new URLSearchParams(location.search).get('demo') ?? null) === null ? '' : new URLSearchParams(location.search).get('demo') === 'fs' ? 'fs' : 'on',
     async run(fn, betMist, event, extraU64) {
-      const tx = new Transaction();
-      // Unused gas is not charged. The budget must cover the longest bonus round, or a big win would be reverted.
-      tx.setGasBudget(fn.startsWith('oracle') ? 300_000_000 : 50_000_000);
-      const bound = withRef(tx);
-      tx.moveCall({ target: `${LATEST}::${fn}`, arguments: [tx.object(HOUSE), tx.object.random(), coinWithBalance({ balance: betMist }), ...(extraU64 !== undefined ? [tx.pure.u64(extraU64)] : [])] });
-      const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
-      if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
-      const digest = res.Transaction.digest;
-      const full = await client.core.waitForTransaction({ digest, include: { events: true } });
-      const ev = (full.Transaction?.events || []).find((e) => e.eventType.endsWith(`::${event}`));
-      if (!ev) throw new Error('Нет результата в транзакции');
-      loadBalance().catch(() => {});
-      if (bound) loadReferrer().catch(() => {});
-      return { digest, bcs: ev.bcs };
+      const cur: { address: string; digest?: string } = { address: account?.address ?? '' };
+      round.current = cur;
+      try {
+        const tx = new Transaction();
+        // Unused gas is not charged. The budget must cover the longest bonus round, or a big win would be reverted.
+        tx.setGasBudget(fn.startsWith('oracle') ? 300_000_000 : 50_000_000);
+        const bound = withRef(tx);
+        tx.moveCall({ target: `${LATEST}::${fn}`, arguments: [tx.object(HOUSE), tx.object.random(), coinWithBalance({ balance: betMist }), ...(extraU64 !== undefined ? [tx.pure.u64(extraU64)] : [])] });
+        const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
+        if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
+        const digest = res.Transaction.digest;
+        cur.digest = digest;
+        const full = await client.core.waitForTransaction({ digest, include: { events: true } });
+        const ev = (full.Transaction?.events || []).find((e) => e.eventType.endsWith(`::${event}`));
+        if (!ev) throw new Error('Нет результата в транзакции');
+        if (bound) loadReferrer().catch(() => {});
+        return { digest, bcs: ev.bcs };
+      } catch (e) {
+        if (round.current === cur) endRound();
+        throw e;
+      }
     },
-    after: () => { loadHouse().catch(() => {}); loadBalance().catch(() => {}); refreshFeed(); },
+    // The digest check ignores a round that finishes after the player has already left it.
+    after: (digest) => { if (round.current?.digest === digest) endRound(); },
   };
   const isSlot = SLOTS.includes(game);
 

@@ -13,7 +13,8 @@ export type SlotCtx = {
   paused: boolean;
   /** Signs and executes `${latest}::${fn}(house, random, coin)`; returns the event of type `${module}::${event}`. */
   run: (fn: string, betMist: bigint, event: string, extraU64?: bigint) => Promise<{ digest: string; bcs: Uint8Array }>;
-  after: () => void;
+  /** Call when the round's animation is over: the balance updates only then. */
+  after: (digest: string) => void;
   explorer: string;
   /** Hidden demo mode: rounds are generated locally, nothing is sent on-chain. */
   demo: '' | 'on' | 'fs';

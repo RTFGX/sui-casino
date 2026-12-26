@@ -200,7 +200,7 @@ export function OracleSlot({ ctx }: { ctx: SlotCtx }) {
     if (x >= 15) await new Promise<void>((res) => { bigDone.current = res; setBig({ amount: ev.payout / MIST, x }); });
     setLast({ digest: ev.digest, payout: ev.payout, bet: ev.bet, capped: ev.capped });
     setSpinning(false);
-    if (!ctx.demo) ctx.after();
+    if (!ctx.demo) ctx.after(ev.digest);
     if (autoRef.current > 0) setAuto((a) => a - 1);
   };
 
