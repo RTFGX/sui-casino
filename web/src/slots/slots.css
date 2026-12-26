@@ -157,8 +157,17 @@
 .og-wrap { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; z-index: 1; }
 .og-frame { position: relative; padding: 8px; border-radius: 16px; background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.06)); box-shadow: inset 0 0 0 2px rgba(253,230,138,.7), 0 14px 40px rgba(10,10,40,.5); backdrop-filter: blur(4px); }
 .og-grid { position: relative; aspect-ratio: 6 / 5; border-radius: 10px; overflow: hidden; background: linear-gradient(180deg, rgba(14,22,60,.82), rgba(30,20,60,.82)); }
-.og-grid.waiting .og-tile { animation: shimmer .6s ease-in-out infinite alternate; }
-@keyframes shimmer { to { filter: brightness(1.35); transform: translateY(-2%); } }
+/* Stream of falling symbols while the round is being decided on-chain: each column slides in, loops, slides out. */
+.og-rain { position: absolute; top: 0; width: calc(100% / 6); height: 100%; overflow: hidden; }
+.og-rain.in { animation: rainin .26s linear both; }
+.og-rain.out { animation: rainout .26s linear both; }
+.og-tape { height: 360%; filter: blur(1.4px) brightness(1.05); animation: rain .5s linear infinite; will-change: transform; }
+.og-tape div { height: calc(100% / 18); display: grid; place-items: center; padding: 7.2%; }
+.og-tape img { width: 100%; height: 100%; min-height: 0; object-fit: contain; pointer-events: none; }
+@keyframes rain { from { transform: translateY(-50%); } to { transform: none; } }
+@keyframes rainin { from { transform: translateY(-100%); } to { transform: none; } }
+@keyframes rainout { from { transform: none; } to { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .og-tape { animation: none !important; filter: none; } }
 .og-tile { position: absolute; width: calc(100% / 6); height: 20%; display: grid; place-items: center; padding: 1.2%; transition: top .5s cubic-bezier(.3,1.3,.55,1); will-change: top; }
 .og-tile img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .og-tile.gone { transition: top .38s cubic-bezier(.5,0,.9,.5); }
