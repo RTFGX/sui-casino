@@ -6,6 +6,7 @@ module casino::casino;
 use casino::affiliate;
 use sui::balance::{Self, Balance};
 use sui::coin::{Self, Coin};
+use sui::dynamic_field as df;
 use sui::event;
 use sui::random::{Random, new_generator};
 use sui::sui::SUI;
@@ -17,6 +18,13 @@ const EBetTooLarge: u64 = 3;
 const EBadChoice: u64 = 4;
 const EHouseTooSmall: u64 = 5;
 const EInsufficientBank: u64 = 6;
+const EOldVersion: u64 = 7;
+const EBadVersion: u64 = 8;
+
+/// Version of this package. Bump it on every upgrade. Every published version
+/// stays callable on chain for ever, so all player functions check it against
+/// the minimum stored on House (see `set_min_version`).
+const VERSION: u64 = 8;
 
 // === Game ids (used in events) ===
 const GAME_COIN: u8 = 0;
@@ -29,6 +37,7 @@ const MIN_BET: u64 = 10_000_000;
 const RISK_DIVISOR: u64 = 20;
 /// Return to player, in percent (house edge 2%).
 const RTP: u64 = 98;
+const EDGE_BPS: u64 = 200;
 
 public struct AdminCap has key, store { id: UID }
 
@@ -36,11 +45,17 @@ public struct House has key {
     id: UID,
     bank: Balance<SUI>,
     max_bet: u64,
+    /// Only read by packages v1-v7; true once they are switched off.
+    /// The current pause flag is the dynamic field `PausedKey`.
     paused: bool,
     bets: u64,
     wagered: u64,
     paid_out: u64,
 }
+
+/// Dynamic field keys on House.
+public struct PausedKey has copy, drop, store {}
+public struct MinVersionKey has copy, drop, store {}
 
 /// Emitted for every settled bet. `result` is the coin side (0/1), the dice
 /// roll (1..100) or the crash point x100 (e.g. 245 = 2.45x).
@@ -86,13 +101,34 @@ public fun set_max_bet(_: &AdminCap, house: &mut House, max_bet: u64) {
 }
 
 public fun set_paused(_: &AdminCap, house: &mut House, paused: bool) {
-    house.paused = paused;
+    if (df::exists(&house.id, PausedKey {})) *df::borrow_mut(&mut house.id, PausedKey {}) = paused
+    else df::add(&mut house.id, PausedKey {}, paused);
+}
+
+/// Switches off all package versions below `version`. Cannot be lowered.
+/// Packages v1-v7 have no version check, so they are stopped through the old
+/// pause flag, which newer versions ignore.
+public fun set_min_version(_: &AdminCap, house: &mut House, version: u64) {
+    assert!(version <= VERSION && version >= min_version(house), EBadVersion);
+    house.paused = true;
+    if (df::exists(&house.id, MinVersionKey {})) *df::borrow_mut(&mut house.id, MinVersionKey {}) = version
+    else df::add(&mut house.id, MinVersionKey {}, version);
+}
+
+fun assert_live(house: &House) {
+    assert!(VERSION >= min_version(house), EOldVersion);
+    assert!(!is_paused(house), EPaused);
 }
 
 // === Views ===
 public fun bank_value(house: &House): u64 { house.bank.value() }
 public fun max_bet(house: &House): u64 { house.max_bet }
-public fun is_paused(house: &House): bool { house.paused }
+public fun is_paused(house: &House): bool {
+    df::exists(&house.id, PausedKey {}) && *df::borrow(&house.id, PausedKey {})
+}
+public fun min_version(house: &House): u64 {
+    if (df::exists(&house.id, MinVersionKey {})) *df::borrow(&house.id, MinVersionKey {}) else 0
+}
 
 // === Games ===
 // Random-consuming functions must be private `entry` (not `public`), so no
@@ -143,7 +179,7 @@ fun settle(
     payout: u64,
     ctx: &mut TxContext,
 ) {
-    assert!(!house.paused, EPaused);
+    assert_live(house);
     let amount = bet.value();
     assert!(amount >= MIN_BET, EBetTooSmall);
     assert!(amount <= house.max_bet, EBetTooLarge);
@@ -156,9 +192,10 @@ fun settle(
     house.wagered = house.wagered + amount;
 
     let player = ctx.sender();
-    affiliate::record(&mut house.id, player, amount, if (won) payout else 0);
-    // Losing path costs less gas than winning path, so a player cannot
-    // profit by setting a gas budget that aborts only losing outcomes.
+    affiliate::record(&mut house.id, player, amount, if (won) payout else 0, EDGE_BPS);
+    // The losing path must never cost more gas (or create more objects) than
+    // the winning path, or a player could set a gas budget that aborts only
+    // losing bets. Keep the payout the only difference between the two.
     if (won) {
         house.paid_out = house.paid_out + payout;
         transfer::public_transfer(coin::take(&mut house.bank, payout, ctx), player);
@@ -174,9 +211,10 @@ const SLOT_RISK_DIVISOR: u64 = 10;
 const SLOT_MIN_CAP_X: u64 = 100;
 
 /// Takes a slot bet into the bank. Returns (bet amount, max payout for this
-/// round). The max payout is fixed before randomness is drawn: 10% of the bank.
-public(package) fun slot_open(house: &mut House, bet: Coin<SUI>, max_bet: u64, ctx: &TxContext): (u64, u64) {
-    assert!(!house.paused, EPaused);
+/// round). `edge_bps` is the house edge of the game, rounded down (affiliate
+/// cap). The max payout is fixed before randomness is drawn: 10% of the bank.
+public(package) fun slot_open(house: &mut House, bet: Coin<SUI>, max_bet: u64, edge_bps: u64, ctx: &TxContext): (u64, u64) {
+    assert_live(house);
     let amount = bet.value();
     assert!(amount >= MIN_BET, EBetTooSmall);
     assert!(amount <= max_bet && amount <= house.max_bet, EBetTooLarge);
@@ -185,14 +223,14 @@ public(package) fun slot_open(house: &mut House, bet: Coin<SUI>, max_bet: u64, c
     house.bank.join(bet.into_balance());
     house.bets = house.bets + 1;
     house.wagered = house.wagered + amount;
-    affiliate::record(&mut house.id, ctx.sender(), amount, 0);
+    affiliate::record(&mut house.id, ctx.sender(), amount, 0, edge_bps);
     (amount, cap)
 }
 
 /// Like `slot_open`, for purchases (bonus buy): the stake may be up to
 /// `max_bet`, and the bank-based cap must be at least `min_cap_x` stakes.
-public(package) fun slot_open_x(house: &mut House, bet: Coin<SUI>, max_bet: u64, min_cap_x: u64, ctx: &TxContext): (u64, u64) {
-    assert!(!house.paused, EPaused);
+public(package) fun slot_open_x(house: &mut House, bet: Coin<SUI>, max_bet: u64, min_cap_x: u64, edge_bps: u64, ctx: &TxContext): (u64, u64) {
+    assert_live(house);
     let amount = bet.value();
     assert!(amount >= MIN_BET, EBetTooSmall);
     assert!(amount <= max_bet, EBetTooLarge);
@@ -201,7 +239,7 @@ public(package) fun slot_open_x(house: &mut House, bet: Coin<SUI>, max_bet: u64,
     house.bank.join(bet.into_balance());
     house.bets = house.bets + 1;
     house.wagered = house.wagered + amount;
-    affiliate::record(&mut house.id, ctx.sender(), amount, 0);
+    affiliate::record(&mut house.id, ctx.sender(), amount, 0, edge_bps);
     (amount, cap)
 }
 
@@ -210,7 +248,7 @@ public(package) fun slot_open_x(house: &mut House, bet: Coin<SUI>, max_bet: u64,
 public(package) fun slot_pay(house: &mut House, payout: u64, ctx: &mut TxContext) {
     if (payout > 0) {
         house.paid_out = house.paid_out + payout;
-        affiliate::record(&mut house.id, ctx.sender(), 0, payout);
+        affiliate::record(&mut house.id, ctx.sender(), 0, payout, 0);
         transfer::public_transfer(coin::take(&mut house.bank, payout, ctx), ctx.sender());
     }
 }
@@ -219,11 +257,13 @@ public(package) fun slot_pay(house: &mut House, payout: u64, ctx: &mut TxContext
 
 /// Binds the sender to the address that referred them. Once per player.
 public fun bind_referrer(house: &mut House, referrer: address, ctx: &TxContext) {
+    assert_live(house);
     affiliate::bind(&mut house.id, ctx.sender(), referrer);
 }
 
 /// Pays the sender's claimable affiliate commission from the bank.
 public fun claim_commission(house: &mut House, ctx: &mut TxContext) {
+    assert_live(house);
     let amount = affiliate::take_claimable(&mut house.id, ctx.sender());
     house.paid_out = house.paid_out + amount;
     transfer::public_transfer(coin::take(&mut house.bank, amount, ctx), ctx.sender());
@@ -243,3 +283,8 @@ public fun affiliate_stats(house: &House, referrer: address): (u64, u64, u64, u6
 
 #[test_only]
 public fun init_for_testing(ctx: &mut TxContext) { init(ctx) }
+
+#[test_only]
+public fun legacy_ledger_for_testing(house: &mut House, referrer: address, wagered: u64, claimed: u64) {
+    affiliate::add_legacy_for_testing(&mut house.id, referrer, wagered, claimed);
+}

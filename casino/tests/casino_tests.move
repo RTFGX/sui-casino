@@ -1,7 +1,7 @@
 #[test_only]
 module casino::casino_tests;
 
-use casino::casino::{Self, House};
+use casino::casino::{Self, House, AdminCap};
 use casino::star_atlas;
 use casino::prism;
 use casino::oracle;
@@ -269,5 +269,57 @@ fun atlas_buy_wrong_price() {
     let r = s.take_shared<Random>();
     casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
     star_atlas::buy_bonus(&mut h, &r, coin::mint_for_testing<SUI>(100_000_000, s.ctx()), 10_000_000, s.ctx());
+    abort 0
+}
+
+/// Switching off old versions must not stop the current one.
+#[test]
+fun min_version_keeps_current_version_running() {
+    let mut s = ts::begin(@0x0);
+    random::create_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    casino::init_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    let mut h = s.take_shared<House>();
+    let r = s.take_shared<Random>();
+    let cap = s.take_from_sender<AdminCap>();
+    casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
+    casino::set_min_version(&cap, &mut h, 8);
+    assert!(casino::min_version(&h) == 8 && !casino::is_paused(&h));
+    casino::coin_flip(&mut h, &r, coin::mint_for_testing<SUI>(100_000_000, s.ctx()), 0, s.ctx());
+    casino::set_paused(&cap, &mut h, true);
+    assert!(casino::is_paused(&h));
+    casino::set_paused(&cap, &mut h, false);
+    prism::spin(&mut h, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
+    s.return_to_sender(cap);
+    ts::return_shared(h); ts::return_shared(r);
+    s.end();
+}
+
+#[test, expected_failure(abort_code = 1, location = casino)]
+fun paused_stops_slots() {
+    let mut s = ts::begin(@0x0);
+    random::create_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    casino::init_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    let mut h = s.take_shared<House>();
+    let r = s.take_shared<Random>();
+    let cap = s.take_from_sender<AdminCap>();
+    casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
+    casino::set_paused(&cap, &mut h, true);
+    oracle::spin(&mut h, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
+    abort 0
+}
+
+#[test, expected_failure(abort_code = 8, location = casino)]
+fun min_version_cannot_be_lowered() {
+    let mut s = ts::begin(ADMIN);
+    casino::init_for_testing(s.ctx());
+    s.next_tx(ADMIN);
+    let mut h = s.take_shared<House>();
+    let cap = s.take_from_sender<AdminCap>();
+    casino::set_min_version(&cap, &mut h, 8);
+    casino::set_min_version(&cap, &mut h, 7);
     abort 0
 }

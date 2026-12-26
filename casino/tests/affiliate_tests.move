@@ -73,7 +73,10 @@ fun revshare_books_every_game_and_pays() {
     let (players, bets, wagered, won_by, claimable, claimed) = casino::affiliate_stats(&h, AFF);
     assert!(players == 1 && bets == 60 && wagered == 6_000_000_000 && claimed == 0);
     assert!(won_by == won);
-    let expected = if (wagered > won) (wagered - won) * 3000 / 10000 else 0;
+    let share = if (wagered > won) (wagered - won) * 3000 / 10000 else 0;
+    // cap: half of the edge, 45 table bets at 2% and 15 Prism spins at 4%
+    let cap = (4_500_000_000 * 200 + 1_500_000_000 * 400) / 10000 / 2;
+    let expected = share.min(cap);
     assert!(claimable == expected);
     if (claimable > 0) {
         casino::claim_commission(&mut h, s.ctx());
@@ -114,4 +117,50 @@ fun nothing_to_claim() {
     let mut h = s.take_shared<House>();
     casino::claim_commission(&mut h, s.ctx());
     abort 0
+}
+
+/// Self-referral through fresh addresses: every round a new player is bound
+/// to a new referrer and places one bet. Whatever the result, the commission
+/// is at most half of the 2% edge (before the cap a loss gave back 30%).
+#[test]
+fun self_referral_never_beats_the_edge() {
+    let mut s = setup();
+    let stake = 100_000_000;
+    let mut i = 0u64;
+    let mut losses = 0u64;
+    while (i < 40) {
+        let player = sui::address::from_u256(1000 + (i as u256));
+        let referrer = sui::address::from_u256(5000 + (i as u256));
+        s.next_tx(player);
+        let mut h = s.take_shared<House>();
+        let r = s.take_shared<Random>();
+        let before = casino::bank_value(&h);
+        casino::bind_referrer(&mut h, referrer, s.ctx());
+        casino::coin_flip(&mut h, &r, coin::mint_for_testing<SUI>(stake, s.ctx()), 0, s.ctx());
+        let lost = casino::bank_value(&h) > before;
+        let (_, _, _, _, claimable, _) = casino::affiliate_stats(&h, referrer);
+        if (lost) { losses = losses + 1; assert!(claimable == stake / 100) } else assert!(claimable == 0);
+        ts::return_shared(h); ts::return_shared(r);
+        i = i + 1;
+    };
+    assert!(losses > 0 && losses < 40);
+    s.end();
+}
+
+/// A v7 ledger is counted, capped and moved to the new layout on claim.
+#[test]
+fun v7_ledger_is_migrated() {
+    let mut s = setup();
+    s.next_tx(AFF);
+    let mut h = s.take_shared<House>();
+    casino::legacy_ledger_for_testing(&mut h, AFF, 1_000_000_000, 4_000_000);
+    // 30% would be 0.3 SUI, the cap is 1% of turnover = 0.01, 0.004 claimed
+    let (players, bets, wagered, _, claimable, claimed) = casino::affiliate_stats(&h, AFF);
+    assert!(players == 1 && bets == 1 && wagered == 1_000_000_000);
+    assert!(claimable == 6_000_000 && claimed == 4_000_000);
+    casino::claim_commission(&mut h, s.ctx());
+    let (players, _, wagered, _, claimable, claimed) = casino::affiliate_stats(&h, AFF);
+    assert!(players == 1 && wagered == 1_000_000_000 && claimable == 0 && claimed == 10_000_000);
+    ts::return_shared(h);
+    s.end();
 }

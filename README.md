@@ -27,7 +27,9 @@ House edge is 2% on every game. Each bet is placed and settled in one transactio
 ## Safety rules in the contract
 
 - Random functions are private `entry` functions, so other contracts cannot wrap them and revert bad outcomes.
-- The losing path uses less gas than the winning path, so a gas-budget trick cannot cancel only losses.
+- The losing path never uses more gas or creates more objects than the winning path, so a gas-budget trick cannot cancel only losses. Re-check this after any change to a game.
+- Lifetime affiliate commission is capped at half of the theoretical house margin, so self-referral through spare addresses cannot turn the odds.
+- Old package versions stay callable for ever on Sui. After an upgrade run `admin.mjs minversion <VERSION>` to switch them off. For v1-v7 this uses the old `House.paused` flag; the current pause flag is a dynamic field (`is_paused`).
 - Max profit per bet is 5% of the bank; max bet and pause are set with the `AdminCap`.
 
 Testnet only. Not audited.
@@ -38,5 +40,6 @@ Testnet only. Not audited.
 
 - Ссылка партнёра: `https://rtfgx.github.io/sui-casino/?ref=<адрес>`. При первой ставке сайт добавляет в ту же транзакцию `casino::bind_referrer`; привязка навсегда, себя пригласить нельзя.
 - Партнёр получает `share` (по умолчанию 30%, максимум 50%, меняет `set_affiliate_share` с AdminCap) от дохода казино с его игроков: ставка в плюс, выигрыш в минус, с пожизненным переносом минуса.
+- Выплаты за всё время ограничены половиной математического преимущества казино с оборота этих игроков (защита от приглашения самого себя через второй адрес). Начисленное сверх лимита не сгорает и открывается с оборотом.
 - `claim_commission` выводит начисленное из банка казино. Просмотр: `affiliate_stats`, `referrer_of`, `affiliate_share`.
 - Проверка в тестнете: `deploy/aff.mjs play|stats|claim`.

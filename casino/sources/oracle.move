@@ -18,6 +18,8 @@ const SCATTER: u8 = 9;
 const ORB: u8 = 10;
 /// 0.1 SUI
 const MAX_BET: u64 = 100_000_000;
+/// House edge, rounded down (RTP 95.9%).
+const EDGE_BPS: u64 = 400;
 /// in 1/100 of the bet: 5000x
 const MAX_UNITS: u64 = 500_000;
 const FREE_SPINS: u64 = 15;
@@ -52,7 +54,7 @@ public struct Tables has drop { base: vector<u64>, free: vector<u64>, pay: vecto
 fun tables(): Tables { Tables { base: CUM_BASE, free: CUM_FREE, pay: PAY, scat: SCAT, mult: MULT } }
 
 entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContext) {
-    let (amount, cap) = casino::slot_open(house, bet, MAX_BET, ctx);
+    let (amount, cap) = casino::slot_open(house, bet, MAX_BET, EDGE_BPS, ctx);
     let mut g = new_generator(r, ctx);
     let t = tables();
     let mut cells = vector[];

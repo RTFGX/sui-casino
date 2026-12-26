@@ -21,6 +21,7 @@ export function addBind(tx: Transaction, referrer: string) {
   tx.moveCall({ target: `${LATEST}::casino::bind_referrer`, arguments: [tx.object(HOUSE), tx.pure.address(referrer)] });
 }
 
+/** Read-only call: runs the functions in a simulation and returns raw results. */
 async function view(client: SuiGrpcClient, sender: string, build: (tx: Transaction) => void) {
   const tx = new Transaction();
   tx.setSender(sender);
@@ -34,6 +35,12 @@ export async function readReferrer(client: SuiGrpcClient, player: string): Promi
   const [[v]] = await view(client, player, (tx) =>
     tx.moveCall({ target: `${LATEST}::casino::referrer_of`, arguments: [tx.object(HOUSE), tx.pure.address(player)] }));
   return bcs.option(bcs.Address).parse(v) ?? null;
+}
+
+/** The pause flag of the current package (`House.paused` only stops versions before v8). */
+export async function readPaused(client: SuiGrpcClient): Promise<boolean> {
+  const [[v]] = await view(client, HOUSE, (tx) => tx.moveCall({ target: `${LATEST}::casino::is_paused`, arguments: [tx.object(HOUSE)] }));
+  return bcs.bool().parse(v);
 }
 
 export type AffStats = { players: number; bets: number; wagered: number; wonByPlayers: number; claimable: number; claimed: number; shareBps: number };

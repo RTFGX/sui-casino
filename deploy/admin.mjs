@@ -12,9 +12,11 @@ const P = ids.package;
 const L = ids.latest || ids.package;
 if (cmd === 'fund') tx.moveCall({ target: `${P}::casino::fund`, arguments: [tx.object(ids.house), coinWithBalance({ balance: BigInt(a1) })] });
 if (cmd === 'maxbet') tx.moveCall({ target: `${P}::casino::set_max_bet`, arguments: [tx.object(ids.adminCap), tx.object(ids.house), tx.pure.u64(BigInt(a1))] });
-if (cmd === 'flip') tx.moveCall({ target: `${P}::casino::coin_flip`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: BigInt(a1) }), tx.pure.u8(Number(a2))] });
-if (cmd === 'dice') tx.moveCall({ target: `${P}::casino::dice`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: BigInt(a1) }), tx.pure.u8(Number(a2))] });
-if (cmd === 'crash') tx.moveCall({ target: `${P}::casino::crash`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: BigInt(a1) }), tx.pure.u64(BigInt(a2))] });
+// Switches off all package versions below a1 (cannot be undone).
+if (cmd === 'minversion') tx.moveCall({ target: `${L}::casino::set_min_version`, arguments: [tx.object(ids.adminCap), tx.object(ids.house), tx.pure.u64(BigInt(a1))] });
+if (cmd === 'flip') tx.moveCall({ target: `${L}::casino::coin_flip`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: BigInt(a1) }), tx.pure.u8(Number(a2))] });
+if (cmd === 'dice') tx.moveCall({ target: `${L}::casino::dice`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: BigInt(a1) }), tx.pure.u8(Number(a2))] });
+if (cmd === 'crash') tx.moveCall({ target: `${L}::casino::crash`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: BigInt(a1) }), tx.pure.u64(BigInt(a2))] });
 if (cmd === 'atlas') { tx.setGasBudget(200_000_000); tx.moveCall({ target: `${L}::star_atlas::spin`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: BigInt(a1) })] }); }
 if (cmd === 'buy') { tx.setGasBudget(200_000_000); tx.moveCall({ target: `${L}::star_atlas::buy_bonus`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: BigInt(a1) * 575n / 10n }), tx.pure.u64(BigInt(a1))] }); }
 const r = await client.signAndExecuteTransaction({ transaction: tx, signer: kp, include: { effects: true, events: true } });
