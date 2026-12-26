@@ -69,9 +69,9 @@ export function evalSpin(stops: number[], special = 255): SpinEval {
   return { grid, lines, books, bookCells, scatter, expand, units };
 }
 
-/** Free spin schedule exactly as the contract: 10 spins, +10 on 3+ books while total <= 50. */
-export function freeSchedule(free: number[][], special: number) {
-  let left = 10, done = 0;
+/** Free spin schedule exactly as the contract: `count` spins, +10 on 3+ books while total <= 50. */
+export function freeSchedule(free: number[][], special: number, count: number) {
+  let left = count, done = 0;
   return free.map((s) => {
     left--; done++;
     const e = evalSpin(s, special);
@@ -82,16 +82,19 @@ export function freeSchedule(free: number[][], special: number) {
 }
 
 /** Local round for the hidden demo mode (?demo, ?demo=fs). Same rules as the contract. */
-/** Bonus buy: price = bet * 57.5; the contract needs 10% of the bank >= 15 x price. Bonus RTP 96.4% uncapped (55.42x / 57.5x). */
-export const BUY_PRICE_X10 = 575, BUY_MIN_CAP_X = 15, BUY_RTP = 96.4;
-export const buyPriceMist = (betMist: number) => Math.floor((betMist * BUY_PRICE_X10) / 10);
+/** Bonus buy: price = bet * 100; the contract needs 10% of the bank >= 10 x price. RTP 92.9% uncapped, 91.4% at the smallest bank. */
+export const BUY_PRICE_X = 100, BUY_MIN_CAP_X = 10, BUY_RTP = 92.9, BUY_RTP_MIN = 91.4;
+/** A bought bonus: 15 spins, expanding symbol never the ace (4) or the owl (7). */
+export const FREE_SPINS = 10, BUY_FREE_SPINS = 15;
+export const BUY_SPECIALS = [0, 1, 2, 3, 5, 6, 8];
+export const buyPriceMist = (betMist: number) => betMist * BUY_PRICE_X;
 
 /** Demo round of a bought bonus: no base spin, empty stops (as on-chain). */
 export function demoAtlasBuy(betMist: number) {
   const rnd = () => [0, 1, 2, 3, 4].map(() => Math.floor(Math.random() * L));
-  const special = Math.floor(Math.random() * 9);
+  const special = BUY_SPECIALS[Math.floor(Math.random() * BUY_SPECIALS.length)];
   const free: number[] = [];
-  let units = 0, left = 10, done = 0;
+  let units = 0, left = BUY_FREE_SPINS, done = 0;
   while (left > 0) {
     left--; done++;
     const s = rnd(); free.push(...s);

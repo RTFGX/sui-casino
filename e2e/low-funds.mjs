@@ -1,5 +1,5 @@
 // Checks that bets the wallet cannot cover are disabled, with a hint: node e2e/low-funds.mjs <url> <out-prefix>
-// An empty wallet, then the same wallet with 1 test SUI (bonus for 0.575 is allowed, for 1.15 is not).
+// An empty wallet, then the same wallet with 1 test SUI (a spin is allowed, a bonus for 1 SUI is not: gas comes on top), then with 2.
 import { chromium, devices } from 'playwright';
 const [url = 'http://localhost:4173/', out = '/tmp/low'] = process.argv.slice(2);
 const b = await chromium.launch(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } } : {});
@@ -32,21 +32,26 @@ check('empty coin: bet disabled', await p.locator('button.play').isDisabled(), t
 check('empty coin: one hint', await hint(p), 1);
 
 await open(p, 'atlas');
-await p.locator('button.get').click();
-await p.waitForFunction(() => parseFloat(document.querySelector('.bal').textContent.replace(',', '.')) >= 1, null, { timeout: 120000 });
+const getSui = async (min) => {
+  await p.locator('button.get').click();
+  await p.waitForFunction((m) => parseFloat(document.querySelector('.bal').textContent.replace(',', '.')) >= m, min, { timeout: 120000 });
+};
+await getSui(1);
 const key = await p.evaluate(() => localStorage.getItem('suicasino:browser-wallet-key'));
 for (const [kind, q] of [['desktop', p], ['mobile', await connect(devices['iPhone 13'], key)]]) {
-  check(`${kind} 1 SUI: bonus for 0.575 enabled`, await q.locator('.sb-buy').isEnabled(), true);
-  await q.getByLabel('Больше').click();
-  check(`${kind} 1 SUI: bonus for 1.15 disabled`, await q.locator('.sb-buy').isDisabled(), true);
+  check(`${kind} 1 SUI: bonus for 1 disabled`, await q.locator('.sb-buy').isDisabled(), true);
   check(`${kind} 1 SUI: hint by the bonus`, await hint(q), 1);
-  check(`${kind} 1 SUI: spin still enabled`, await q.locator('.sb-spin').isEnabled(), true);
-  await q.locator('.sb-buy').scrollIntoViewIfNeeded();
+  check(`${kind} 1 SUI: spin enabled`, await q.locator('.sb-spin').isEnabled(), true);
+  await q.locator('.slot-buy').evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await q.screenshot({ path: `${out}-${kind}.png` });
 }
+await p.waitForTimeout(4500); // the faucet button shows its result for 4 s
+await getSui(2);
+check('desktop 2 SUI: bonus for 1 enabled', await p.locator('.sb-buy').isEnabled(), true);
+check('desktop 2 SUI: no hint', await hint(p), 0);
 await open(p, 'oracle');
 await p.locator('.sb-spin').click();
 await p.locator('.slot-verify').waitFor({ timeout: 60000 });
-check('desktop 1 SUI: oracle spin goes through', await p.locator('.err-text').count(), 0);
+check('desktop 2 SUI: oracle spin goes through', await p.locator('.err-text').count(), 0);
 await b.close();
 process.exit(bad ? 1 : 0);
