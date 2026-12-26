@@ -364,7 +364,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
           <div className="slot-ov ask" onClick={(e) => e.stopPropagation()}>
             <img className="ov-book" src={SYM_IMG[BOOK]} alt="" />
             <h3>Купить {BUY_FREE_SPINS} бесплатных вращений за {fmtSui(price, 3)} SUI?</h3>
-            <p>Ставка в бонусе {fmtSui(bet, 3)} SUI. Цена {BUY_PRICE_X}× ставки, средняя отдача бонуса {fmtSui(BUY_RTP, 1)}%, в обычной игре {fmtSui(RTP, 1)}%.</p>
+            <p>Ставка {fmtSui(bet, 3)} SUI, цена {BUY_PRICE_X}× ставки. Средняя отдача {fmtSui(BUY_RTP, 1)}%, в обычной игре {fmtSui(RTP, 1)}%.</p>
             <div className="ask-btns">
               <button className="ghost" onClick={() => setBuyAsk(false)}>Отмена</button>
               <button className="primary" onClick={() => { setBuyAsk(false); spin(true); }}>Купить</button>
