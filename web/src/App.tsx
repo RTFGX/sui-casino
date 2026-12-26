@@ -356,8 +356,8 @@ export default function App() {
                 <div className="promo pr-aff">
                   <div className="promo-txt">
                     <span className="p-kicker">Партнёрская программа</span>
-                    <h2>30% дохода казино с ваших игроков</h2>
-                    <p>Выплаты прямо из контракта, пожизненно.</p>
+                    <h2>До 2% с каждой ставки ваших игроков</h2>
+                    <p>Или доля с проигрыша, на ваш выбор. Выплаты прямо из контракта, пожизненно.</p>
                     <button className="cta ghost" onClick={() => go('partners')}>Получить ссылку</button>
                   </div>
                 </div>

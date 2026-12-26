@@ -24,7 +24,7 @@ const EBadVersion: u64 = 8;
 /// Version of this package. Bump it on every upgrade. Every published version
 /// stays callable on chain for ever, so all player functions check it against
 /// the minimum stored on House (see `set_min_version`).
-const VERSION: u64 = 8;
+const VERSION: u64 = 9;
 
 // === Game ids (used in events) ===
 const GAME_COIN: u8 = 0;
@@ -212,7 +212,7 @@ const SLOT_MIN_CAP_X: u64 = 100;
 
 /// Takes a slot bet into the bank. Returns (bet amount, max payout for this
 /// round). `edge_bps` is the house edge of the game, rounded down (affiliate
-/// cap). The max payout is fixed before randomness is drawn: 10% of the bank.
+/// commission). The max payout is fixed before randomness is drawn: 10% of the bank.
 public(package) fun slot_open(house: &mut House, bet: Coin<SUI>, max_bet: u64, edge_bps: u64, ctx: &TxContext): (u64, u64) {
     assert_live(house);
     let amount = bet.value();
@@ -253,9 +253,10 @@ public(package) fun slot_pay(house: &mut House, payout: u64, ctx: &mut TxContext
     }
 }
 
-// === Affiliate program (revenue share), see `casino::affiliate` ===
+// === Affiliate program, see `casino::affiliate` ===
 
-/// Binds the sender to the address that referred them. Once per player.
+/// Binds the sender to the address that referred them, in the mode that address
+/// has chosen by now. Once per player.
 public fun bind_referrer(house: &mut House, referrer: address, ctx: &TxContext) {
     assert_live(house);
     affiliate::bind(&mut house.id, ctx.sender(), referrer);
@@ -269,22 +270,52 @@ public fun claim_commission(house: &mut House, ctx: &mut TxContext) {
     transfer::public_transfer(coin::take(&mut house.bank, amount, ctx), ctx.sender());
 }
 
-/// Revenue share in basis points (3000 = 30%), at most 50%.
-public fun set_affiliate_share(_: &AdminCap, house: &mut House, bps: u64) {
-    affiliate::set_share(&mut house.id, bps);
+/// How the sender is paid for players referred from now on: 0 = RevShare
+/// (share of net losses), 1 = share of turnover. Players who are already
+/// bound keep the mode they came with.
+public fun choose_affiliate_mode(house: &mut House, mode: u8, ctx: &TxContext) {
+    assert_live(house);
+    affiliate::choose_mode(&mut house.id, ctx.sender(), mode);
 }
 
-public fun affiliate_share(house: &House): u64 { affiliate::share_bps(&house.id) }
+/// Affiliate terms in basis points, for new bets only: share of the house edge
+/// on turnover (max 50%), RevShare of net losses (max 70%) and its limit as a
+/// share of the theoretical margin (max 80%).
+public fun set_affiliate_terms(_: &AdminCap, house: &mut House, turnover_bps: u64, rev_bps: u64, rev_limit_bps: u64) {
+    affiliate::set_terms(&mut house.id, turnover_bps, rev_bps, rev_limit_bps);
+}
+
+/// Changes the RevShare percentage only.
+public fun set_affiliate_share(_: &AdminCap, house: &mut House, bps: u64) {
+    let (turnover_bps, _, rev_limit_bps) = affiliate::terms(&house.id);
+    affiliate::set_terms(&mut house.id, turnover_bps, bps, rev_limit_bps);
+}
+
+/// RevShare percentage in basis points.
+public fun affiliate_share(house: &House): u64 {
+    let (_, rev_bps, _) = affiliate::terms(&house.id);
+    rev_bps
+}
+/// (turnover share, RevShare, RevShare limit), see `set_affiliate_terms`
+public fun affiliate_terms(house: &House): (u64, u64, u64) { affiliate::terms(&house.id) }
+public fun affiliate_mode(house: &House, referrer: address): u8 { affiliate::chosen_mode(&house.id, referrer) }
+public fun player_affiliate_mode(house: &House, player: address): u8 { affiliate::player_mode(&house.id, player) }
 public fun referrer_of(house: &House, player: address): Option<address> { affiliate::referrer_of(&house.id, player) }
-/// (players, bets, wagered, won_by_players, claimable, claimed)
+/// Both modes together: (players, bets, wagered, won_by_players, claimable, claimed)
 public fun affiliate_stats(house: &House, referrer: address): (u64, u64, u64, u64, u64, u64) {
-    affiliate::stats(&house.id, referrer)
+    let (p0, b0, w0, o0, a0, c0) = affiliate::stats(&house.id, referrer, 0);
+    let (p1, b1, w1, o1, a1, c1) = affiliate::stats(&house.id, referrer, 1);
+    (p0 + p1, b0 + b1, w0 + w1, o0 + o1, a0 + a1, c0 + c1)
+}
+/// The same for one mode (0 = RevShare, 1 = turnover)
+public fun affiliate_stats_by_mode(house: &House, referrer: address, mode: u8): (u64, u64, u64, u64, u64, u64) {
+    affiliate::stats(&house.id, referrer, mode)
 }
 
 #[test_only]
 public fun init_for_testing(ctx: &mut TxContext) { init(ctx) }
 
 #[test_only]
-public fun legacy_ledger_for_testing(house: &mut House, referrer: address, wagered: u64, claimed: u64) {
-    affiliate::add_legacy_for_testing(&mut house.id, referrer, wagered, claimed);
+public fun legacy_affiliate_for_testing(house: &mut House, player: address, referrer: address, wagered: u64, claimed: u64) {
+    affiliate::add_legacy_for_testing(&mut house.id, player, referrer, wagered, claimed);
 }
