@@ -11,6 +11,10 @@ export type SlotCtx = {
   connect: ReactNode;
   /** Coin the player bets in. */
   unit: Coin;
+  /** Player's balance in that coin, base units; null while unknown. */
+  balance: number | null;
+  /** Player's SUI (gas) in MIST; null while unknown. */
+  gasBalance: number | null;
   /** Largest bet the pool of this coin takes now (null = not loaded yet). */
   maxBet: number | null;
   paused: boolean;
@@ -33,6 +37,20 @@ export function useBet(ctx: SlotCtx) {
   const bet = Math.max(steps[0], ...steps.filter((v) => v <= Math.min(wanted, maxBet) + 1e-9));
   return { bet, setBet, maxBet };
 }
+
+/** Gas budget of a slot call. Unused gas is not charged, but the wallet must hold the whole budget on top of the bet.
+ *  It must cover the longest bonus round, or a big win would be reverted. */
+export const slotGasMist = (fn: string) => (fn.startsWith('oracle') ? 300_000_000 : 50_000_000);
+
+/** What the wallet lacks for a bet of `cost` units and a gas budget of `gas` MIST; '' if nothing (or not loaded yet). */
+export function fundsHint(unit: Coin, balance: number | null, gasBalance: number | null, cost: number, gas: number) {
+  const spare = 'с запасом на комиссию. Неизрасходованный запас не списывается.';
+  if (balance === null || gasBalance === null) return '';
+  if (unit.id === 'sui') return balance < cost + gas ? `Не хватает SUI: на балансе нужно ${fmtSui((cost + gas) / unit.scale, 3)} ${spare}` : '';
+  if (balance < cost) return `Не хватает ${unit.sym}: нужно ${fmtSui(cost / unit.scale, 2)}. Нажмите «Получить» вверху.`;
+  return gasBalance < gas ? `Не хватает SUI на комиссию: на балансе нужно ${fmtSui(gas / 1e9, 3)}. Переключитесь на SUI и нажмите «Получить». Неизрасходованный запас не списывается.` : '';
+}
+export const missingFunds = (ctx: SlotCtx, fn: string, cost: number) => (ctx.demo ? '' : fundsHint(ctx.unit, ctx.balance, ctx.gasBalance, cost, slotGasMist(fn)));
 
 /** Timer that can be hurried by the player (click / tap on the stage). */
 export function useTimeline(turbo: boolean) {
@@ -126,7 +144,7 @@ export function SlotBar(p: {
             <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.34-5.66" /><path d="M20 4v5h-5" /></svg>
           </button>
         ) : <div className="sb-connect">{p.connect}</div>}
-        <button className={`sb-small sb-auto ${p.auto > 0 ? 'on' : ''}`} onClick={() => { sfx.click(); p.setAuto(p.auto > 0 ? 0 : 10); }} disabled={!p.connected} title="Автоигра: 10 вращений">
+        <button className={`sb-small sb-auto ${p.auto > 0 ? 'on' : ''}`} onClick={() => { sfx.click(); p.setAuto(p.auto > 0 ? 0 : 10); }} disabled={!p.connected || (!p.canSpin && !p.spinning && p.auto === 0)} title="Автоигра: 10 вращений">
           {p.auto > 0 ? p.auto : 'Авто'}
         </button>
       </div>

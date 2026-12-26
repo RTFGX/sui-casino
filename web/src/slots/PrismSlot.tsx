@@ -3,7 +3,7 @@ import { Reels, type ReelsHandle } from './Reels';
 import { LINES, MAX_WIN_X, PAY, PrismBcs, RTP, STRIPS, WILD, demoPrism, playPrism, type PEval } from './prismMath';
 import { PRISM_IMG, PRISM_LINE_COLORS, PRISM_NAME } from './prismArt';
 import { slotSfx } from './slotSound';
-import { BigWin, SlotBar, fmtSui, useBet, useCountUp, useTimeline, type SlotCtx } from './slotKit';
+import { BigWin, SlotBar, fmtSui, missingFunds, useBet, useCountUp, useTimeline, type SlotCtx } from './slotKit';
 
 type Show = { cells: Set<string>; lines: number[]; label?: string } | null;
 const key = (r: number, i: number) => `${r}:${i}`;
@@ -46,6 +46,8 @@ export function PrismSlot({ ctx }: { ctx: SlotCtx }) {
   const spin = async () => {
     if (spinning || (!ctx.connected && !ctx.demo)) return;
     const betMist = Math.round(bet * unit.scale);
+    // autoplay does not go through the disabled button
+    if (missingFunds(ctx, 'prism', betMist)) { setAuto(0); return; }
     setErr(''); setShow(null); setCycle(null); setLast(null); setWilds(0); win.set(0); tl.reset();
     setSpinning(true);
     slotSfx.spinStart();
@@ -124,7 +126,8 @@ export function PrismSlot({ ctx }: { ctx: SlotCtx }) {
     if (auto > 0 && !spinning) { const t = setTimeout(() => { if (autoRef.current > 0) spin(); }, 500); return () => clearTimeout(t); }
   }, [auto, spinning]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const canSpin = (ctx.connected || !!ctx.demo) && !spinning && !ctx.paused && bet <= maxBet + 1e-9 && bet >= unit.min;
+  const lowFunds = missingFunds(ctx, 'prism', Math.round(bet * unit.scale));
+  const canSpin = (ctx.connected || !!ctx.demo) && !spinning && !lowFunds && !ctx.paused && bet <= maxBet + 1e-9 && bet >= unit.min;
 
   return (
     <div className="slot prism">
@@ -169,6 +172,7 @@ export function PrismSlot({ ctx }: { ctx: SlotCtx }) {
         canSpin={canSpin} spinning={spinning} onSpin={() => (spinning ? tl.skip() : spin())} turbo={turbo} setTurbo={setTurbo}
         auto={auto} setAuto={setAuto} onInfo={() => setInfo(true)} connected={ctx.connected || !!ctx.demo} connect={ctx.connect} />
       {err && <p className="err-text slot-err">{err}</p>}
+      {!err && !spinning && ctx.connected && lowFunds && <p className="hint slot-err">{lowFunds}</p>}
       {maxBet < unit.min && <p className="hint slot-err">Банк казино сейчас слишком мал для этого слота.</p>}
 
       {info && (

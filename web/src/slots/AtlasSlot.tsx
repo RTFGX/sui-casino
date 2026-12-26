@@ -4,7 +4,7 @@ import { AtlasBcs, BOOK, BUY_FREE_SPINS, BUY_PRICE_X, BUY_RTP, BUY_RTP_MIN, BUY_
 import { LINE_COLORS, SYM_IMG, SYM_NAME } from './atlasArt';
 import { slotSfx } from './slotSound';
 import { confetti } from '../fx';
-import { BigWin, SlotBar, fmtSui, useBet, useCountUp, useTimeline, type SlotCtx } from './slotKit';
+import { BigWin, SlotBar, fmtSui, missingFunds, useBet, useCountUp, useTimeline, type SlotCtx } from './slotKit';
 
 
 type Show = { cells: Set<string>; lines: number[]; dim: boolean; label?: string } | null;
@@ -130,6 +130,8 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
   const spin = async (buy = false) => {
     if (spinning || (!ctx.connected && !ctx.demo)) return;
     const betMist = Math.round(bet * unit.scale);
+    // autoplay does not go through the disabled button
+    if (missingFunds(ctx, 'star_atlas', buy ? buyPriceMist(betMist) : betMist)) { setAuto(0); return; }
     setErr(''); setShow(null); setCycle(null); setExpand(null); setLast(null); win.set(0); tl.reset();
     setSpinning(true);
     if (buy) setAuto(0);
@@ -266,10 +268,12 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
     if (auto > 0 && !spinning) { const t = setTimeout(() => { if (autoRef.current > 0) spin(); }, 500); return () => clearTimeout(t); }
   }, [auto, spinning]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const canSpin = (ctx.connected || !!ctx.demo) && !spinning && !ctx.paused && bet <= maxBet + 1e-9 && bet >= unit.min;
+  const lowFunds = missingFunds(ctx, 'star_atlas', Math.round(bet * unit.scale));
+  const canSpin = (ctx.connected || !!ctx.demo) && !spinning && !lowFunds && !ctx.paused && bet <= maxBet + 1e-9 && bet >= unit.min;
   const lineWin = (sym: number, n: number) => (PAY[sym][n] * bet) / 10;
   const price = bet * BUY_PRICE_X;
-  const canBuy = canSpin;
+  const buyLowFunds = missingFunds(ctx, 'star_atlas', buyPriceMist(Math.round(bet * unit.scale)));
+  const canBuy = canSpin && !buyLowFunds;
 
   return (
     <div className="slot atlas">
@@ -378,10 +382,11 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
           <button className="sb-buy" disabled={!canBuy} onClick={() => setBuyAsk(true)}>
             Купить бонус <b>{fmtSui(price, 3)} {unit.sym}</b>
           </button>
-          <span className="hint">{`${BUY_FREE_SPINS} бесплатных вращений сразу, цена ${BUY_PRICE_X}× ставки, RTP ${fmtSui(BUY_RTP, 1)}%`}</span>
+          <span className="hint">{!lowFunds && buyLowFunds && !spinning ? buyLowFunds : `${BUY_FREE_SPINS} бесплатных вращений сразу, цена ${BUY_PRICE_X}× ставки, RTP ${fmtSui(BUY_RTP, 1)}%`}</span>
         </div>
       )}
       {err && <p className="err-text slot-err">{err}</p>}
+      {!err && !spinning && ctx.connected && lowFunds && <p className="hint slot-err">{lowFunds}</p>}
       {maxBet < unit.min && <p className="hint slot-err">Банк казино сейчас слишком мал для этого слота.</p>}
 
       {info && (

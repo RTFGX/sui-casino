@@ -36,7 +36,7 @@ export type Coin = {
 };
 export const COINS: Record<Coin['id'], Coin> = {
   sui: {
-    id: 'sui', sym: 'SUI', type: '0x2::sui::SUI', scale: 1e9, min: 0.001, start: 0.01, steps: [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.5, 1],
+    id: 'sui', sym: 'SUI', type: '0x2::sui::SUI', scale: 1e9, min: 0.001, start: 0.005, steps: [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.5, 1],
     pool: '0x89dae6a8fcd24ae07f06fabca327763f2145ecb3c0bf0a3570d1484d16363d58',
   },
   usdc: {
