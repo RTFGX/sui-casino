@@ -28,18 +28,20 @@ House edge is 2% on every game. Each bet is placed and settled in one transactio
 
 - Random functions are private `entry` functions, so other contracts cannot wrap them and revert bad outcomes.
 - The losing path never uses more gas or creates more objects than the winning path, so a gas-budget trick cannot cancel only losses. Re-check this after any change to a game.
-- Lifetime affiliate commission is capped at half of the theoretical house margin, so self-referral through spare addresses cannot turn the odds.
+- Affiliate commission is always below the house edge of the referred turnover, so self-referral through spare addresses cannot turn the odds.
 - Old package versions stay callable for ever on Sui. After an upgrade run `admin.mjs minversion <VERSION>` to switch them off. For v1-v7 this uses the old `House.paused` flag; the current pause flag is a dynamic field (`is_paused`).
 - Max profit per bet is 5% of the bank; max bet and pause are set with the `AdminCap`.
 
 Testnet only. Not audited.
 
-## Партнёрская программа (RevShare, on-chain)
+## Партнёрская программа (on-chain)
 
 Модуль `casino::affiliate`, учёт хранится динамическими полями на объекте House, так что все игры (монетка, кости, краш, слоты, покупка бонуса) учитываются автоматически.
 
 - Ссылка партнёра: `https://rtfgx.github.io/sui-casino/?ref=<адрес>`. При первой ставке сайт добавляет в ту же транзакцию `casino::bind_referrer`; привязка навсегда, себя пригласить нельзя.
-- Партнёр получает `share` (по умолчанию 30%, максимум 50%, меняет `set_affiliate_share` с AdminCap) от дохода казино с его игроков: ставка в плюс, выигрыш в минус, с пожизненным переносом минуса.
-- Выплаты за всё время ограничены половиной математического преимущества казино с оборота этих игроков (защита от приглашения самого себя через второй адрес). Начисленное сверх лимита не сгорает и открывается с оборотом.
-- `claim_commission` выводит начисленное из банка казино. Просмотр: `affiliate_stats`, `referrer_of`, `affiliate_share`.
+- Партнёр выбирает режим (`choose_affiliate_mode`). **Оборот** (1, по умолчанию): с каждой ставки `ставка × преимущество казино × доля`, результат ставки не важен. **RevShare** (0): доля чистого проигрыша игроков с пожизненным переносом минуса и лимитом от теоретического преимущества.
+- Режим закрепляется за игроком при привязке и для него больше не меняется. Смена режима действует только на игроков, пришедших позже. Привязанные до v9 остаются на RevShare. Учёт режимов раздельный.
+- Условия меняет `set_affiliate_terms` с AdminCap (`admin.mjs affterms <оборот> <revshare> <лимит>` в б.п.), только для новых ставок. По умолчанию 5000/3000/5000, жёсткие максимумы 5000/7000/8000.
+- В обоих режимах выплаты всегда меньше преимущества казино с оборота, поэтому самоприглашение через второй адрес не даёт играть в плюс.
+- `claim_commission` выводит начисленное из банка казино. Просмотр: `affiliate_stats`, `affiliate_stats_by_mode`, `affiliate_mode`, `affiliate_terms`, `referrer_of`.
 - Проверка в тестнете: `deploy/aff.mjs play|stats|claim`.

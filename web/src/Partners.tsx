@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { useCurrentAccount, useCurrentClient, useDAppKit } from '@mysten/dapp-kit-react';
 import { ConnectButton } from '@mysten/dapp-kit-react/ui';
 import { EXPLORER, LATEST, MIST } from './config';
-import { claimTx, readAffStats, refLink, type AffStats } from './referral';
+import { claimTx, modeTx, readAffStats, refLink, type AffMode, type AffStats, type AffTerms } from './referral';
+import type { Transaction } from '@mysten/sui/transactions';
 import { sfx } from './sound';
 import { confetti } from './fx';
 
 const fmt = (v: number, d = 3) => v.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 const sui = (m: number) => m / MIST;
+/** Contract defaults, shown until the real terms are loaded. */
+const DEFAULT_TERMS: AffTerms = { turnover: 0.5, rev: 0.3, revLimit: 0.5 };
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 export function Partners({ referrer, onBalance }: { referrer: string | null | undefined; onBalance: () => void }) {
@@ -26,38 +29,47 @@ export function Partners({ referrer, onBalance }: { referrer: string | null | un
   useEffect(() => { load().catch(() => {}); const t = setInterval(() => load().catch(() => {}), 12000); return () => clearInterval(t); }, [load]);
 
   const link = account ? refLink(account.address) : '';
-  const share = stats ? stats.shareBps / 100 : 30;
-  const ngr = stats ? stats.wagered - stats.wonByPlayers : 0;
+  const terms = stats?.terms ?? DEFAULT_TERMS;
+  // Turnover commission = stake x house edge x share. Edges as in the contract, in percent.
+  const rate = (edge: number) => `${fmt(edge * terms.turnover, 2)}%`;
+  const pct = (v: number) => `${fmt(v * 100, 1)}%`;
+  const total = (k: 'players' | 'bets' | 'wagered' | 'claimable' | 'claimed') => (stats ? stats.rev[k] + stats.turnover[k] : 0);
+  const claimable = total('claimable');
 
   async function copy() {
     await navigator.clipboard.writeText(link).catch(() => {});
     sfx.click(); setCopied(true); setTimeout(() => setCopied(false), 1800);
   }
-  async function claim() {
-    if (!stats?.claimable) return;
+  async function send(tx: Transaction, done: string, celebrate = false) {
     setBusy(true); setMsg(null);
     try {
-      const res = await dAppKit.signAndExecuteTransaction({ transaction: claimTx() });
+      const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
       if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
       await client.core.waitForTransaction({ digest: res.Transaction.digest });
-      sfx.win(); confetti(0.5, 0.4, 120);
-      setMsg({ ok: true, text: `Выведено ${fmt(sui(stats.claimable), 4)} SUI на ваш кошелёк.`, digest: res.Transaction.digest });
-      load(); onBalance();
+      if (celebrate) { sfx.win(); confetti(0.5, 0.4, 120); }
+      setMsg({ ok: true, text: done, digest: res.Transaction.digest });
+      load().catch(() => {}); onBalance();
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
       setMsg({ ok: false, text: /reject|cancel/i.test(m) ? 'Подпись отменена.' : m });
     } finally { setBusy(false); }
   }
+  const claim = () => send(claimTx(), `Выведено ${fmt(sui(claimable), 4)} SUI на ваш кошелёк.`, true);
+  const choose = (mode: AffMode) => {
+    if (!stats || stats.mode === mode || busy) return;
+    sfx.click();
+    send(modeTx(mode), `Новые игроки будут закрепляться с долей ${mode === 1 ? 'с оборота' : 'с проигрыша'}.`);
+  };
 
   return (
     <section className="partners">
       <div className="p-hero">
         <div>
           <span className="p-kicker">Партнёрская программа</span>
-          <h1>{fmt(share, 1)}% дохода казино с каждого игрока, которого вы привели</h1>
-          <p>Учёт и выплаты делает сам смарт-контракт. Каждая ставка ваших игроков записывается в блокчейн, а вашу долю можно вывести в любой момент одной транзакцией, без заявок и ожидания.</p>
+          <h1>До {rate(4)} с каждой ставки игроков, которых вы привели</h1>
+          <p>Учёт и выплаты делает сам смарт-контракт. Вы сами выбираете, получать долю с оборота или с проигрыша игроков. Вывести её можно в любой момент одной транзакцией, без заявок и ожидания.</p>
         </div>
-        <div className="p-badge"><b>{fmt(share, 1)}%</b><span>RevShare<br />пожизненно</span></div>
+        <div className="p-badge"><b>{rate(4)}</b><span>с оборота<br />пожизненно</span></div>
       </div>
 
       {!account ? (
@@ -73,21 +85,37 @@ export function Partners({ referrer, onBalance }: { referrer: string | null | un
             <p className="p-note">Игрок, открывший сайт по этой ссылке, навсегда закрепляется за вами при первой ставке.</p>
           </div>
 
+          <div className="p-card">
+            <div className="p-label">Как считать вашу долю</div>
+            <div className="p-modes" role="radiogroup" aria-label="Как считать вашу долю">
+              <button role="radio" aria-checked={stats?.mode === 1} disabled={!stats || busy} onClick={() => choose(1)}>
+                <b>С оборота</b><span>{rate(2)}–{rate(4)} с каждой ставки, выиграл игрок или проиграл. В минус уйти нельзя.</span>
+              </button>
+              <button role="radio" aria-checked={stats?.mode === 0} disabled={!stats || busy} onClick={() => choose(0)}>
+                <b>С проигрыша</b><span>{pct(terms.rev)} от чистого проигрыша игроков. Их выигрыши вычитаются, минус переносится.</span>
+              </button>
+            </div>
+            <p className="p-note">Выбор действует для игроков, которые придут после него. У тех, кто уже закреплён за вами, режим не меняется.</p>
+          </div>
+
           <div className="p-grid">
-            <div className="p-stat"><span>Игроков привлечено</span><b>{stats ? fmt(stats.players, 0) : '…'}</b></div>
-            <div className="p-stat"><span>Ставок</span><b>{stats ? fmt(stats.bets, 0) : '…'}</b></div>
-            <div className="p-stat"><span>Оборот игроков</span><b>{stats ? fmt(sui(stats.wagered), 3) : '…'} <i>SUI</i></b></div>
-            <div className="p-stat"><span>Доход казино с них</span><b className={ngr < 0 ? 'neg' : ''}>{stats ? fmt(sui(ngr), 3) : '…'} <i>SUI</i></b></div>
+            <div className="p-stat"><span>Игроков привлечено</span><b>{stats ? fmt(total('players'), 0) : '…'}</b></div>
+            <div className="p-stat"><span>Ставок</span><b>{stats ? fmt(total('bets'), 0) : '…'}</b></div>
+            <div className="p-stat"><span>Оборот игроков</span><b>{stats ? fmt(sui(total('wagered')), 3) : '…'} <i>SUI</i></b></div>
+            <div className="p-stat"><span>Начислено за всё время</span><b>{stats ? fmt(sui(claimable + total('claimed')), 4) : '…'} <i>SUI</i></b></div>
           </div>
 
           <div className="p-card p-claim">
             <div>
               <div className="p-label">Доступно к выводу</div>
-              <div className="p-amount">{stats ? fmt(sui(stats.claimable), 4) : '…'} <i>SUI</i></div>
-              <div className="p-sub">Уже выведено: {stats ? fmt(sui(stats.claimed), 4) : '…'} SUI</div>
+              <div className="p-amount">{stats ? fmt(sui(claimable), 4) : '…'} <i>SUI</i></div>
+              {stats && stats.rev.players > 0 && stats.turnover.players > 0 && (
+                <div className="p-sub">С оборота {fmt(sui(stats.turnover.claimable), 4)}, с проигрыша {fmt(sui(stats.rev.claimable), 4)} SUI</div>
+              )}
+              <div className="p-sub">Уже выведено: {stats ? fmt(sui(total('claimed')), 4) : '…'} SUI</div>
             </div>
-            <button className="play" disabled={busy || !stats?.claimable} onClick={claim}>
-              {busy && <span className="spinner" />}{busy ? 'Выводим…' : 'Вывести на кошелёк'}
+            <button className="play" disabled={busy || !claimable} onClick={claim}>
+              {busy && <span className="spinner" />}{busy ? 'Ждём сеть…' : 'Вывести на кошелёк'}
             </button>
           </div>
           {msg && <p className={msg.ok ? 'ok-text' : 'err-text'}>{msg.text} {msg.digest && <a href={`${EXPLORER}/tx/${msg.digest}`} target="_blank" rel="noreferrer">транзакция ↗</a>}</p>}
@@ -100,10 +128,11 @@ export function Partners({ referrer, onBalance }: { referrer: string | null | un
         <ol className="p-steps">
           <li><b>Делитесь ссылкой.</b> В ней ваш адрес кошелька, никакой регистрации не нужно.</li>
           <li><b>Игрок делает первую ставку.</b> В ту же транзакцию контракт записывает, что его привели вы. Изменить это потом нельзя ни игроку, ни казино.</li>
-          <li><b>Каждая его ставка идёт в ваш учёт.</b> Проиграл игрок, ваша доля растёт на {fmt(share, 1)}% от проигрыша. Выиграл, уменьшается на {fmt(share, 1)}% от выигрыша. Учитываются все игры, включая слоты и покупку бонуса.</li>
+          <li><b>Доля с оборота.</b> {rate(2)} от суммы каждой ставки в монетке, костях и краше, {rate(4)} в «Призме» и «Небесном оракуле», {rate(3.7)} в «Звёздном атласе», {rate(3.6)} при покупке бонуса. Крупный выигрыш игрока начисленное не уменьшает.</li>
+          <li><b>Доля с проигрыша.</b> {pct(terms.rev)} от разницы между ставками и выигрышами ваших игроков. За всё время выплачивается не больше {pct(terms.revLimit)} математического преимущества казино с их оборота, остальное не сгорает и открывается по мере новых ставок.</li>
           <li><b>Выводите когда угодно.</b> Кнопка «Вывести» переводит начисленное прямо из банка казино на ваш кошелёк.</li>
         </ol>
-        <p className="p-sub">Если ваши игроки в сумме в плюсе, доля отрицательная, и выплаты начнутся, когда казино отыграет этот минус (так устроены все честные RevShare-программы). Себя пригласить нельзя. Выплаты за всё время ограничены половиной математического преимущества казино: 1% оборота в монетке, костях и краше, 1,8–2% в слотах. Начисленное сверх этого не сгорает и открывается по мере оборота. Процент меняет только администратор, новые ставки считаются по новому проценту, уже начисленное не трогается.</p>
+        <p className="p-sub">Два режима считаются отдельно: минус по одному не уменьшает долю по другому. Себя пригласить нельзя. Проценты меняет только администратор, и только для новых ставок, уже начисленное не трогается.</p>
         <p className="links"><a href={`${EXPLORER}/object/${LATEST}`} target="_blank" rel="noreferrer">Контракт</a><a href="https://github.com/RTFGX/sui-casino/blob/main/casino/sources/affiliate.move" target="_blank" rel="noreferrer">Код партнёрки</a></p>
       </div>
     </section>

@@ -284,8 +284,8 @@ fun min_version_keeps_current_version_running() {
     let r = s.take_shared<Random>();
     let cap = s.take_from_sender<AdminCap>();
     casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
-    casino::set_min_version(&cap, &mut h, 8);
-    assert!(casino::min_version(&h) == 8 && !casino::is_paused(&h));
+    casino::set_min_version(&cap, &mut h, 9);
+    assert!(casino::min_version(&h) == 9 && !casino::is_paused(&h));
     casino::coin_flip(&mut h, &r, coin::mint_for_testing<SUI>(100_000_000, s.ctx()), 0, s.ctx());
     casino::set_paused(&cap, &mut h, true);
     assert!(casino::is_paused(&h));
@@ -319,7 +319,7 @@ fun min_version_cannot_be_lowered() {
     s.next_tx(ADMIN);
     let mut h = s.take_shared<House>();
     let cap = s.take_from_sender<AdminCap>();
+    casino::set_min_version(&cap, &mut h, 9);
     casino::set_min_version(&cap, &mut h, 8);
-    casino::set_min_version(&cap, &mut h, 7);
     abort 0
 }

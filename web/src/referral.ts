@@ -43,15 +43,38 @@ export async function readPaused(client: SuiGrpcClient): Promise<boolean> {
   return bcs.bool().parse(v);
 }
 
-export type AffStats = { players: number; bets: number; wagered: number; wonByPlayers: number; claimable: number; claimed: number; shareBps: number };
+/** How a referrer is paid: 0 = share of net losses (RevShare), 1 = share of turnover. */
+export type AffMode = 0 | 1;
+export type ModeStats = { players: number; bets: number; wagered: number; wonByPlayers: number; claimable: number; claimed: number };
+/** Shares as fractions (0.5 = 50%): of the house edge, of net losses, and the RevShare limit in house edges. */
+export type AffTerms = { turnover: number; rev: number; revLimit: number };
+export type AffStats = { mode: AffMode; terms: AffTerms; rev: ModeStats; turnover: ModeStats };
 
 export async function readAffStats(client: SuiGrpcClient, addr: string): Promise<AffStats> {
-  const [s, [share]] = await view(client, addr, (tx) => {
-    tx.moveCall({ target: `${LATEST}::casino::affiliate_stats`, arguments: [tx.object(HOUSE), tx.pure.address(addr)] });
-    tx.moveCall({ target: `${LATEST}::casino::affiliate_share`, arguments: [tx.object(HOUSE)] });
+  const [rev, turnover, terms, [mode]] = await view(client, addr, (tx) => {
+    const house = tx.object(HOUSE), who = tx.pure.address(addr);
+    tx.moveCall({ target: `${LATEST}::casino::affiliate_stats_by_mode`, arguments: [house, who, tx.pure.u8(0)] });
+    tx.moveCall({ target: `${LATEST}::casino::affiliate_stats_by_mode`, arguments: [house, who, tx.pure.u8(1)] });
+    tx.moveCall({ target: `${LATEST}::casino::affiliate_terms`, arguments: [house] });
+    tx.moveCall({ target: `${LATEST}::casino::affiliate_mode`, arguments: [house, who] });
   });
-  const n = s.map((b) => Number(bcs.u64().parse(b)));
-  return { players: n[0], bets: n[1], wagered: n[2], wonByPlayers: n[3], claimable: n[4], claimed: n[5], shareBps: Number(bcs.u64().parse(share)) };
+  const nums = (r: Uint8Array[]) => r.map((b) => Number(bcs.u64().parse(b)));
+  const stats = (r: Uint8Array[]): ModeStats => {
+    const [players, bets, wagered, wonByPlayers, claimable, claimed] = nums(r);
+    return { players, bets, wagered, wonByPlayers, claimable, claimed };
+  };
+  const [t, r, l] = nums(terms);
+  return {
+    mode: bcs.u8().parse(mode) as AffMode,
+    terms: { turnover: t / 10000, rev: r / 10000, revLimit: l / 10000 },
+    rev: stats(rev), turnover: stats(turnover),
+  };
+}
+
+export function modeTx(mode: AffMode) {
+  const tx = new Transaction();
+  tx.moveCall({ target: `${LATEST}::casino::choose_affiliate_mode`, arguments: [tx.object(HOUSE), tx.pure.u8(mode)] });
+  return tx;
 }
 
 export function claimTx() {
