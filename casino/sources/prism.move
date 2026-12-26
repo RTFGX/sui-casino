@@ -14,6 +14,8 @@ use sui::sui::SUI;
 const WILD: u8 = 7;
 /// 0.1 SUI
 const MAX_BET: u64 = 100_000_000;
+/// House edge, rounded down (RTP 95.99%).
+const EDGE_BPS: u64 = 400;
 const MAX_WIN_X: u64 = 500;
 
 /// Symbols: 0 amethyst, 1 sapphire, 2 amber, 3 emerald, 4 citrine, 5 seven, 6 diamond, 7 prism (wild).
@@ -41,7 +43,7 @@ public struct Tables has drop { strips: vector<u8>, lens: vector<u64>, offs: vec
 fun tables(): Tables { Tables { strips: STRIPS, lens: LENS, offs: OFFS, pay: PAY, lines: LINES } }
 
 entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContext) {
-    let (amount, cap) = casino::slot_open(house, bet, MAX_BET, ctx);
+    let (amount, cap) = casino::slot_open(house, bet, MAX_BET, EDGE_BPS, ctx);
     let mut g = new_generator(r, ctx);
     let t = tables();
     let mut stops = vector[];

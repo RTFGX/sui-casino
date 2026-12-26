@@ -21,7 +21,7 @@ import { SYM_IMG as ATLAS_IMG } from './slots/atlasArt';
 import type { SlotCtx } from './slots/slotKit';
 import './slots/slots.css';
 import { Partners } from './Partners';
-import { addBind, readReferrer, storedRef } from './referral';
+import { addBind, readReferrer, readPaused, storedRef } from './referral';
 
 type Game = 'coin' | 'dice' | 'crash' | 'atlas' | 'prism' | 'oracle';
 const SLOTS: Game[] = ['atlas', 'prism', 'oracle'];
@@ -119,9 +119,9 @@ export default function App() {
   const outcome: Outcome = pending ?? last;
 
   const loadHouse = useCallback(async () => {
-    const { object } = await client.core.getObject({ objectId: HOUSE, include: { content: true } });
+    const [{ object }, paused] = await Promise.all([client.core.getObject({ objectId: HOUSE, include: { content: true } }), readPaused(client)]);
     const h = HouseBcs.parse(object.content!);
-    setHouse({ bank: Number(h.bank), maxBet: Number(h.max_bet), paused: h.paused, bets: Number(h.bets), wagered: Number(h.wagered), paid: Number(h.paid_out) });
+    setHouse({ bank: Number(h.bank), maxBet: Number(h.max_bet), paused, bets: Number(h.bets), wagered: Number(h.wagered), paid: Number(h.paid_out) });
   }, [client]);
   const loadBalance = useCallback(async () => {
     if (!account) return setBalance(null);
@@ -202,6 +202,8 @@ export default function App() {
     setError(''); setBusy(true); setLast(null); setPhase('wait'); sfx.bet();
     try {
       const tx = new Transaction();
+      // Fixed: an automatic estimate made on a losing simulation barely covers a win.
+      tx.setGasBudget(10_000_000);
       const bound = withRef(tx);
       const coin = coinWithBalance({ balance: BigInt(Math.round(amountNum * MIST)) });
       const args = [tx.object(HOUSE), tx.object.random(), coin];
@@ -253,7 +255,8 @@ export default function App() {
     demo: (new URLSearchParams(location.search).get('demo') ?? null) === null ? '' : new URLSearchParams(location.search).get('demo') === 'fs' ? 'fs' : 'on',
     async run(fn, betMist, event, extraU64) {
       const tx = new Transaction();
-      tx.setGasBudget(fn.startsWith('oracle') ? 100_000_000 : 20_000_000);
+      // Unused gas is not charged. The budget must cover the longest bonus round, or a big win would be reverted.
+      tx.setGasBudget(fn.startsWith('oracle') ? 300_000_000 : 50_000_000);
       const bound = withRef(tx);
       tx.moveCall({ target: `${LATEST}::${fn}`, arguments: [tx.object(HOUSE), tx.object.random(), coinWithBalance({ balance: betMist }), ...(extraU64 !== undefined ? [tx.pure.u64(extraU64)] : [])] });
       const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });

@@ -15,12 +15,16 @@ const REELS: u64 = 5;
 const STRIP_LEN: u64 = 38;
 /// 0.1 SUI
 const MAX_BET: u64 = 100_000_000;
+/// House edge, rounded down (RTP 96.29%).
+const EDGE_BPS: u64 = 370;
 const MAX_WIN_X: u64 = 5000;
 const FREE_SPINS: u64 = 10;
 const MAX_FREE: u64 = 50;
 /// Bonus buy price: 57.5x the base bet.
 const BUY_PRICE_X10: u64 = 575;
 const BUY_MIN_CAP_X: u64 = 15;
+/// House edge of the bonus buy, rounded down (RTP 96.4%).
+const BUY_EDGE_BPS: u64 = 360;
 const EBadBet: u64 = 10;
 
 /// Reel strips, 5 x 38, symbols: 0..4 = 10 J Q K A, 5 hourglass, 6 astrolabe,
@@ -48,7 +52,7 @@ public struct AtlasSpin has copy, drop {
 }
 
 entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContext) {
-    let (amount, cap) = casino::slot_open(house, bet, MAX_BET, ctx);
+    let (amount, cap) = casino::slot_open(house, bet, MAX_BET, EDGE_BPS, ctx);
     let mut g = new_generator(r, ctx);
     let t = tables();
     let stops = draw(&mut g);
@@ -86,7 +90,7 @@ entry fun buy_bonus(house: &mut House, r: &Random, payment: Coin<SUI>, bet: u64,
     assert!(bet >= 10_000_000 && bet <= MAX_BET, EBadBet);
     assert!(payment.value() == bet * BUY_PRICE_X10 / 10, EBadBet);
     // the bank cap must cover at least 2000x the base bet (~35 prices)
-    let (paid, cap) = casino::slot_open_x(house, payment, MAX_BET * BUY_PRICE_X10 / 10, BUY_MIN_CAP_X, ctx);
+    let (paid, cap) = casino::slot_open_x(house, payment, MAX_BET * BUY_PRICE_X10 / 10, BUY_MIN_CAP_X, BUY_EDGE_BPS, ctx);
     let mut g = new_generator(r, ctx);
     let t = tables();
     let special = g.generate_u8_in_range(0, 8);
