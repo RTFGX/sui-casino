@@ -24,7 +24,6 @@ export const LINES = [
 ];
 export const RTP = 96.29;
 export const MAX_WIN_X = 5000;
-export const MAX_BET = 0.1;
 
 export type LineWin = { line: number; sym: number; count: number; pay: number; cells: [number, number][] };
 export type SpinEval = {
@@ -83,7 +82,7 @@ export function freeSchedule(free: number[][], special: number, count: number) {
 
 /** Local round for the hidden demo mode (?demo, ?demo=fs). Same rules as the contract. */
 /** Bonus buy: price = bet * 100; the contract needs 10% of the bank >= 10 x price. RTP 92.9% uncapped, 91.4% at the smallest bank. */
-export const BUY_PRICE_X = 100, BUY_MIN_CAP_X = 10, BUY_RTP = 92.9, BUY_RTP_MIN = 91.4;
+export const BUY_PRICE_X = 100, BUY_RTP = 92.9, BUY_RTP_MIN = 91.4;
 /** A bought bonus: 15 spins, expanding symbol never the ace (4) or the owl (7). */
 export const FREE_SPINS = 10, BUY_FREE_SPINS = 15;
 export const BUY_SPECIALS = [0, 1, 2, 3, 5, 6, 8];

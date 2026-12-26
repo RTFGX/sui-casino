@@ -25,11 +25,12 @@
 /// fresh addresses, takes the share back if it loses and drops both if it
 /// wins, which turned a 2% house edge into a ~13% player edge (package v7).
 ///
-/// Everything is stored as dynamic fields on the shared House object, so the
-/// existing game entry points keep their signatures and every game (table
-/// games, slots, bonus buy) is covered automatically. This module only keeps
-/// the books on House's UID; the public entry points (bind, claim, views)
-/// are in `casino::casino`, which owns the bank.
+/// Bindings, modes and terms are dynamic fields on the House object and hold for
+/// all coins. The ledgers are dynamic fields on the pool of each coin (since
+/// v11; House still has the SUI ledgers of earlier versions). Commission is paid
+/// from the protocol's part of that pool, never from the depositors' bank.
+/// This module only keeps the books; the public functions are in
+/// `casino::casino` and `casino::lp`.
 module casino::affiliate;
 
 use sui::dynamic_field as df;
@@ -163,11 +164,11 @@ public(package) fun choose_mode(uid: &mut UID, referrer: address, mode: u8) {
     event::emit(ModeChosen { referrer, mode });
 }
 
-/// Marks the claimable commission of `referrer` (both modes) as claimed and
-/// returns it; the caller pays it from the bank.
-public(package) fun take_claimable(uid: &mut UID, referrer: address): u64 {
-    let from_rev = rev_claimable(&rev(uid, referrer));
-    let from_turnover = turnover_claimable(&turnover(uid, referrer));
+/// Marks the claimable commission of `referrer` (both modes, `max` at most) as
+/// claimed and returns it; the caller pays it.
+public(package) fun take_claimable(uid: &mut UID, referrer: address, max: u64): u64 {
+    let from_turnover = turnover_claimable(&turnover(uid, referrer)).min(max);
+    let from_rev = rev_claimable(&rev(uid, referrer)).min(max - from_turnover);
     let amount = from_rev + from_turnover;
     assert!(amount > 0, ENothingToClaim);
     if (from_rev > 0) {
@@ -229,36 +230,42 @@ public(package) fun stats(uid: &UID, referrer: address, mode: u8): (u64, u64, u6
     }
 }
 
-// === Hook called by the games ===
+// === Hook called by the pool ===
 
-/// Books a bet: `stake` taken into the bank, `payout` paid back to `player`.
+/// Books a settled bet in `ledgers` (the pool's UID); `registry` is House's UID.
 /// `edge_bps` is the house edge of the game (never more than the real one).
+/// Returns the claimable commission of this ledger before and after the bet.
 /// Does nothing for players without a referrer.
-public(package) fun record(uid: &mut UID, player: address, stake: u64, payout: u64, edge_bps: u64) {
-    if (!df::exists(uid, RefKey { player })) return;
-    let referrer: address = *df::borrow(uid, RefKey { player });
-    let (turnover_bps, rev_bps, rev_limit_bps) = terms(uid);
+public(package) fun record(
+    registry: &UID,
+    ledgers: &mut UID,
+    player: address,
+    stake: u64,
+    payout: u64,
+    edge_bps: u64,
+): (u64, u64) {
+    if (!df::exists(registry, RefKey { player })) return (0, 0);
+    let referrer: address = *df::borrow(registry, RefKey { player });
+    let (turnover_bps, rev_bps, rev_limit_bps) = terms(registry);
     let margin = (stake as u128) * (edge_bps as u128);
-    if (player_mode(uid, player) == TURNOVER) {
-        let l = turnover_mut(uid, referrer);
-        if (stake > 0) {
-            l.bets = l.bets + 1;
-            l.wagered = l.wagered + stake;
-            l.accrued = l.accrued + margin * (turnover_bps as u128);
-        };
-        if (payout > 0) l.won_by_players = l.won_by_players + payout;
+    if (player_mode(registry, player) == TURNOVER) {
+        let l = turnover_mut(ledgers, referrer);
+        let before = turnover_claimable(l);
+        l.bets = l.bets + 1;
+        l.wagered = l.wagered + stake;
+        l.accrued = l.accrued + margin * (turnover_bps as u128);
+        l.won_by_players = l.won_by_players + payout;
+        (before, turnover_claimable(l))
     } else {
-        let l = rev_mut(uid, referrer);
-        if (stake > 0) {
-            l.bets = l.bets + 1;
-            l.wagered = l.wagered + stake;
-            l.plus = l.plus + (stake as u128) * (rev_bps as u128);
-            l.limit = l.limit + margin * (rev_limit_bps as u128);
-        };
-        if (payout > 0) {
-            l.won_by_players = l.won_by_players + payout;
-            l.minus = l.minus + (payout as u128) * (rev_bps as u128);
-        };
+        let l = rev_mut(ledgers, referrer);
+        let before = rev_claimable(l);
+        l.bets = l.bets + 1;
+        l.wagered = l.wagered + stake;
+        l.plus = l.plus + (stake as u128) * (rev_bps as u128);
+        l.limit = l.limit + margin * (rev_limit_bps as u128);
+        l.won_by_players = l.won_by_players + payout;
+        l.minus = l.minus + (payout as u128) * (rev_bps as u128);
+        (before, rev_claimable(l))
     }
 }
 

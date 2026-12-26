@@ -5,8 +5,10 @@ use casino::casino::{Self, House, AdminCap};
 use casino::star_atlas;
 use casino::prism;
 use casino::oracle;
+use casino::pool::{Self, Pool};
+use casino::pool_tests::setup;
 use sui::coin;
-use sui::random::{Self, Random};
+use sui::random::Random;
 use sui::sui::SUI;
 use sui::event;
 use sui::test_scenario as ts;
@@ -16,65 +18,46 @@ const PLAYER: address = @0xB;
 
 #[test]
 fun play_many() {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    {
-        let mut h = s.take_shared<House>();
-        casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
-        ts::return_shared(h);
-    };
+    let mut s = setup(2_000_000_000_000);
     let mut i = 0u64;
     while (i < 5) {
         s.next_tx(PLAYER);
-        let mut h = s.take_shared<House>();
+        let h = s.take_shared<House>();
+        let mut p = s.take_shared<Pool<SUI>>();
         let r = s.take_shared<Random>();
         let b = coin::mint_for_testing<SUI>(100_000_000, s.ctx());
-        if (i % 3 == 0) casino::coin_flip(&mut h, &r, b, 1, s.ctx())
-        else if (i % 3 == 1) casino::dice(&mut h, &r, b, 49, s.ctx())
-        else casino::crash(&mut h, &r, b, 200, s.ctx());
-        ts::return_shared(h);
+        if (i % 3 == 0) casino::coin_flip(&h, &mut p, &r, b, 1, s.ctx())
+        else if (i % 3 == 1) casino::dice(&h, &mut p, &r, b, 49, s.ctx())
+        else casino::crash(&h, &mut p, &r, b, 200, s.ctx());
+        ts::return_shared(h); ts::return_shared(p);
         ts::return_shared(r);
         i = i + 1;
     };
     s.end();
 }
 
-#[test, expected_failure(abort_code = 3, location = casino)]
+#[test, expected_failure(abort_code = 201, location = pool)]
 fun too_large() {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
+    let mut s = setup(1_000_000_000_000);
     s.next_tx(PLAYER);
-    let mut h = s.take_shared<House>();
+    let h = s.take_shared<House>();
+    let mut p = s.take_shared<Pool<SUI>>();
     let r = s.take_shared<Random>();
-    casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
-    casino::coin_flip(&mut h, &r, coin::mint_for_testing<SUI>(5_000_000_000, s.ctx()), 0, s.ctx());
+    casino::coin_flip(&h, &mut p, &r, coin::mint_for_testing<SUI>(5_000_000_000, s.ctx()), 0, s.ctx());
     abort 0
 }
 
 #[test]
 fun atlas_many() {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    {
-        let mut h = s.take_shared<House>();
-        casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
-        ts::return_shared(h);
-    };
+    let mut s = setup(1_000_000_000_000);
     let mut i = 0u64;
     while (i < 200) {
         s.next_tx(PLAYER);
-        let mut h = s.take_shared<House>();
+        let h = s.take_shared<House>();
+        let mut p = s.take_shared<Pool<SUI>>();
         let r = s.take_shared<Random>();
-        star_atlas::spin(&mut h, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
-        ts::return_shared(h);
+        star_atlas::spin(&h, &mut p, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
+        ts::return_shared(h); ts::return_shared(p);
         ts::return_shared(r);
         i = i + 1;
     };
@@ -186,23 +169,15 @@ fun prism_eval() {
 
 #[test]
 fun prism_many() {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    {
-        let mut h = s.take_shared<House>();
-        casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
-        ts::return_shared(h);
-    };
+    let mut s = setup(1_000_000_000_000);
     let mut i = 0u64;
     while (i < 200) {
         s.next_tx(PLAYER);
-        let mut h = s.take_shared<House>();
+        let h = s.take_shared<House>();
+        let mut p = s.take_shared<Pool<SUI>>();
         let r = s.take_shared<Random>();
-        prism::spin(&mut h, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
-        ts::return_shared(h);
+        prism::spin(&h, &mut p, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
+        ts::return_shared(h); ts::return_shared(p);
         ts::return_shared(r);
         i = i + 1;
     };
@@ -211,23 +186,15 @@ fun prism_many() {
 
 #[test]
 fun oracle_many() {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    {
-        let mut h = s.take_shared<House>();
-        casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
-        ts::return_shared(h);
-    };
+    let mut s = setup(1_000_000_000_000);
     let mut i = 0u64;
     while (i < 30) {
         s.next_tx(PLAYER);
-        let mut h = s.take_shared<House>();
+        let h = s.take_shared<House>();
+        let mut p = s.take_shared<Pool<SUI>>();
         let r = s.take_shared<Random>();
-        oracle::spin(&mut h, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
-        ts::return_shared(h);
+        oracle::spin(&h, &mut p, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
+        ts::return_shared(h); ts::return_shared(p);
         ts::return_shared(r);
         i = i + 1;
     };
@@ -236,28 +203,20 @@ fun oracle_many() {
 
 #[test]
 fun atlas_buy() {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    {
-        let mut h = s.take_shared<House>();
-        casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
-        ts::return_shared(h);
-    };
+    let mut s = setup(1_000_000_000_000);
     let mut i = 0u64;
     while (i < 40) {
         s.next_tx(PLAYER);
-        let mut h = s.take_shared<House>();
+        let h = s.take_shared<House>();
+        let mut p = s.take_shared<Pool<SUI>>();
         let r = s.take_shared<Random>();
-        star_atlas::buy_bonus(&mut h, &r, coin::mint_for_testing<SUI>(1_000_000_000, s.ctx()), 10_000_000, s.ctx());
+        star_atlas::buy_bonus(&h, &mut p, &r, coin::mint_for_testing<SUI>(1_000_000_000, s.ctx()), 10_000_000, s.ctx());
         // a bought bonus: 15 spins (+10 per retrigger), never the ace or the owl
         let events = event::events_by_type<star_atlas::AtlasSpin>();
         let (special, spins) = star_atlas::bonus_for_testing(&events[0]);
         assert!(special < 9 && special != 4 && special != 7);
         assert!(spins == 15 || spins == 25 || spins == 35 || spins == 45);
-        ts::return_shared(h);
+        ts::return_shared(h); ts::return_shared(p);
         ts::return_shared(r);
         i = i + 1;
     };
@@ -266,100 +225,82 @@ fun atlas_buy() {
 
 #[test, expected_failure(abort_code = 10, location = star_atlas)]
 fun atlas_buy_wrong_price() {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
+    let mut s = setup(1_000_000_000_000);
     s.next_tx(PLAYER);
-    let mut h = s.take_shared<House>();
+    let h = s.take_shared<House>();
+    let mut p = s.take_shared<Pool<SUI>>();
     let r = s.take_shared<Random>();
-    casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
-    star_atlas::buy_bonus(&mut h, &r, coin::mint_for_testing<SUI>(575_000_000, s.ctx()), 10_000_000, s.ctx());
+    star_atlas::buy_bonus(&h, &mut p, &r, coin::mint_for_testing<SUI>(575_000_000, s.ctx()), 10_000_000, s.ctx());
     abort 0
 }
 
 /// 10% of the bank must cover 10 prices: 99 SUI is not enough for a 1 SUI bonus.
-#[test, expected_failure(abort_code = 6, location = casino)]
+#[test, expected_failure(abort_code = 201, location = pool)]
 fun atlas_buy_small_bank() {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
+    let mut s = setup(99_000_000_000);
     s.next_tx(PLAYER);
-    let mut h = s.take_shared<House>();
+    let h = s.take_shared<House>();
+    let mut p = s.take_shared<Pool<SUI>>();
     let r = s.take_shared<Random>();
-    casino::fund(&mut h, coin::mint_for_testing<SUI>(99_000_000_000, s.ctx()), s.ctx());
-    star_atlas::buy_bonus(&mut h, &r, coin::mint_for_testing<SUI>(1_000_000_000, s.ctx()), 10_000_000, s.ctx());
+    star_atlas::buy_bonus(&h, &mut p, &r, coin::mint_for_testing<SUI>(1_000_000_000, s.ctx()), 10_000_000, s.ctx());
     abort 0
 }
 
 /// A slot bet is at most bank / 10000: 0.02 SUI at a 200 SUI bank.
 #[test]
 fun slot_bet_at_bank_limit() {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
+    let mut s = setup(200_000_000_000);
     s.next_tx(PLAYER);
-    let mut h = s.take_shared<House>();
+    let h = s.take_shared<House>();
+    let mut p = s.take_shared<Pool<SUI>>();
     let r = s.take_shared<Random>();
-    casino::fund(&mut h, coin::mint_for_testing<SUI>(200_000_000_000, s.ctx()), s.ctx());
-    star_atlas::spin(&mut h, &r, coin::mint_for_testing<SUI>(20_000_000, s.ctx()), s.ctx());
-    ts::return_shared(h); ts::return_shared(r);
+    star_atlas::spin(&h, &mut p, &r, coin::mint_for_testing<SUI>(20_000_000, s.ctx()), s.ctx());
+    ts::return_shared(h); ts::return_shared(p); ts::return_shared(r);
     s.end();
 }
 
-#[test, expected_failure(abort_code = 6, location = casino)]
+#[test, expected_failure(abort_code = 201, location = pool)]
 fun slot_bet_over_bank_limit() {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
+    let mut s = setup(200_000_000_000);
     s.next_tx(PLAYER);
-    let mut h = s.take_shared<House>();
+    let h = s.take_shared<House>();
+    let mut p = s.take_shared<Pool<SUI>>();
     let r = s.take_shared<Random>();
-    casino::fund(&mut h, coin::mint_for_testing<SUI>(200_000_000_000, s.ctx()), s.ctx());
-    star_atlas::spin(&mut h, &r, coin::mint_for_testing<SUI>(20_000_001, s.ctx()), s.ctx());
+    star_atlas::spin(&h, &mut p, &r, coin::mint_for_testing<SUI>(20_000_001, s.ctx()), s.ctx());
     abort 0
 }
 
 /// Switching off old versions must not stop the current one.
 #[test]
 fun min_version_keeps_current_version_running() {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
+    let mut s = setup(1_000_000_000_000);
     s.next_tx(ADMIN);
     let mut h = s.take_shared<House>();
+    let mut p = s.take_shared<Pool<SUI>>();
     let r = s.take_shared<Random>();
     let cap = s.take_from_sender<AdminCap>();
-    casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
     casino::set_min_version(&cap, &mut h, 9);
     assert!(casino::min_version(&h) == 9 && !casino::is_paused(&h));
-    casino::coin_flip(&mut h, &r, coin::mint_for_testing<SUI>(100_000_000, s.ctx()), 0, s.ctx());
+    casino::coin_flip(&h, &mut p, &r, coin::mint_for_testing<SUI>(100_000_000, s.ctx()), 0, s.ctx());
     casino::set_paused(&cap, &mut h, true);
     assert!(casino::is_paused(&h));
     casino::set_paused(&cap, &mut h, false);
-    prism::spin(&mut h, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
+    prism::spin(&h, &mut p, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
     s.return_to_sender(cap);
-    ts::return_shared(h); ts::return_shared(r);
+    ts::return_shared(h); ts::return_shared(p); ts::return_shared(r);
     s.end();
 }
 
 #[test, expected_failure(abort_code = 1, location = casino)]
 fun paused_stops_slots() {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
+    let mut s = setup(1_000_000_000_000);
     s.next_tx(ADMIN);
     let mut h = s.take_shared<House>();
+    let mut p = s.take_shared<Pool<SUI>>();
     let r = s.take_shared<Random>();
     let cap = s.take_from_sender<AdminCap>();
-    casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000_000, s.ctx()), s.ctx());
     casino::set_paused(&cap, &mut h, true);
-    oracle::spin(&mut h, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
+    oracle::spin(&h, &mut p, &r, coin::mint_for_testing<SUI>(10_000_000, s.ctx()), s.ctx());
     abort 0
 }
 

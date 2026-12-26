@@ -14,7 +14,6 @@ export const SCAT = [0, 0, 0, 0, 300, 500, 10000];
 export const MULT = [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 50, 100, 250, 500];
 export const RTP = 95.9;
 export const MAX_WIN_X = 5000;
-export const MAX_BET = 0.1;
 const MAX_TUMBLES = 30;
 
 export const tier = (n: number) => (n >= 12 ? 2 : n >= 10 ? 1 : 0);

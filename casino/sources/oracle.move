@@ -7,17 +7,15 @@
 module casino::oracle;
 
 use casino::casino::{Self, House};
+use casino::pool::Pool;
 use sui::coin::Coin;
 use sui::event;
 use sui::random::{Random, RandomGenerator, new_generator};
-use sui::sui::SUI;
 
 const COLS: u64 = 6;
 const ROWS: u64 = 5;
 const SCATTER: u8 = 9;
 const ORB: u8 = 10;
-/// 0.1 SUI
-const MAX_BET: u64 = 100_000_000;
 /// House edge, rounded down (RTP 95.9%).
 const EDGE_BPS: u64 = 400;
 /// in 1/100 of the bet: 5000x
@@ -53,8 +51,10 @@ public struct Tables has drop { base: vector<u64>, free: vector<u64>, pay: vecto
 
 fun tables(): Tables { Tables { base: CUM_BASE, free: CUM_FREE, pay: PAY, scat: SCAT, mult: MULT } }
 
-entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContext) {
-    let (amount, cap) = casino::slot_open(house, bet, MAX_BET, EDGE_BPS, ctx);
+entry fun spin<T>(house: &House, pool: &mut Pool<T>, r: &Random, bet: Coin<T>, ctx: &mut TxContext) {
+    let amount = bet.value();
+    let round = casino::open(house, pool, bet, 1, EDGE_BPS);
+    let cap = round.round_cap();
     let mut g = new_generator(r, ctx);
     let t = tables();
     let mut cells = vector[];
@@ -78,7 +78,7 @@ entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContex
     if (units > MAX_UNITS) units = MAX_UNITS;
     let full = ((amount as u128) * (units as u128) / 100) as u64;
     let payout = if (full > cap) cap else full;
-    casino::slot_pay(house, payout, ctx);
+    casino::close(house, pool, round, payout, ctx);
     event::emit(OracleSpin { player: ctx.sender(), bet: amount, cells, free, units, payout, capped: payout < full });
 }
 

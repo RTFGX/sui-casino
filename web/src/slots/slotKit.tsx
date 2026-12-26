@@ -4,14 +4,17 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { slotSfx } from './slotSound';
 import { sfx } from '../sound';
 import { confetti } from '../fx';
+import type { Coin } from '../config';
 
 export type SlotCtx = {
   connected: boolean;
   connect: ReactNode;
-  bankMist: number | null;
-  houseMaxBetMist: number | null;
+  /** Coin the player bets in. */
+  unit: Coin;
+  /** Largest bet the pool of this coin takes now (null = not loaded yet). */
+  maxBet: number | null;
   paused: boolean;
-  /** Signs and executes `${latest}::${fn}(house, random, coin)`; returns the event of type `${module}::${event}`. */
+  /** Signs and executes `${latest}::${fn}(house, pool, random, coin)`; returns the event of type `${module}::${event}`. */
   run: (fn: string, betMist: bigint, event: string, extraU64?: bigint) => Promise<{ digest: string; bcs: Uint8Array }>;
   /** Call when the round's animation is over: the balance updates only then. */
   after: (digest: string) => void;
@@ -20,15 +23,15 @@ export type SlotCtx = {
   demo: '' | 'on' | 'fs';
 };
 
-export const MIST = 1e9;
 export const fmtSui = (v: number, d = 4) => v.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 
-/** Max bet (SUI) allowed by the contract: game max, house max, and 10% of bank >= 100x bet. */
-/** Contract rule for all slots: a bet is at most bank / 10000 (max payout 10% of the bank = at least 1000 bets). */
-const SLOT_BANK_DIVISOR = 10_000;
-export function slotMaxBet(ctx: SlotCtx, gameMax: number) {
-  if (ctx.bankMist === null || ctx.houseMaxBetMist === null) return gameMax;
-  return Math.min(gameMax, ctx.houseMaxBetMist / MIST, ctx.bankMist / SLOT_BANK_DIVISOR / MIST);
+/** The chosen bet, lowered to the largest step the pool takes now. */
+export function useBet(ctx: SlotCtx) {
+  const { steps, start } = ctx.unit;
+  const [wanted, setBet] = useState(start);
+  const maxBet = ctx.maxBet ?? start;
+  const bet = Math.max(steps[0], ...steps.filter((v) => v <= Math.min(wanted, maxBet) + 1e-9));
+  return { bet, setBet, maxBet };
 }
 
 /** Timer that can be hurried by the player (click / tap on the stage). */
@@ -71,7 +74,7 @@ export function useCountUp() {
 
 export const winTier = (x: number) => (x >= 100 ? 'Эпический выигрыш' : x >= 40 ? 'Огромный выигрыш' : x >= 15 ? 'Крупный выигрыш' : '');
 
-export function BigWin({ amount, x, onClose }: { amount: number; x: number; onClose: () => void }) {
+export function BigWin({ sym, amount, x, onClose }: { sym: string; amount: number; x: number; onClose: () => void }) {
   const c = useCountUp();
   useEffect(() => {
     slotSfx.bigWin();
@@ -85,18 +88,18 @@ export function BigWin({ amount, x, onClose }: { amount: number; x: number; onCl
     <div className="bigwin" onClick={() => { c.set(amount); setTimeout(onClose, 250); }}>
       <div className="bw-rays" />
       <div className="bw-title">{winTier(x)}</div>
-      <div className="bw-amt">{fmtSui(c.val, 4)} <small>SUI</small></div>
+      <div className="bw-amt">{fmtSui(c.val, 4)} <small>{sym}</small></div>
       <div className="bw-x">{x.toFixed(1)}× ставки</div>
     </div>
   );
 }
 
 export function SlotBar(p: {
-  bet: number; setBet: (v: number) => void; maxBet: number; win: number; winNote?: string;
+  steps: number[]; bet: number; setBet: (v: number) => void; maxBet: number; win: number; winNote?: string;
   canSpin: boolean; spinning: boolean; onSpin: () => void; turbo: boolean; setTurbo: (v: boolean) => void;
   auto: number; setAuto: (v: number) => void; onInfo: () => void; connected: boolean; connect: ReactNode;
 }) {
-  const steps = [0.01, 0.02, 0.03, 0.05, 0.1].filter((v) => v <= p.maxBet + 1e-9);
+  const steps = p.steps.filter((v) => v <= p.maxBet + 1e-9);
   const idx = Math.max(0, steps.findIndex((v) => Math.abs(v - p.bet) < 1e-9));
   const change = (d: number) => { sfx.click(); const n = steps[Math.min(steps.length - 1, Math.max(0, idx + d))]; if (n) p.setBet(n); };
   return (

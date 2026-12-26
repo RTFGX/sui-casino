@@ -17,7 +17,6 @@ export const LINES = [
 ];
 export const RTP = 95.99;
 export const MAX_WIN_X = 500;
-export const MAX_BET = 0.1;
 
 export type PLine = { line: number; sym: number; count: number; pay: number; dir: 'l' | 'r'; cells: [number, number][] };
 export type PEval = { grid: number[][]; wild: number; newWild: number; lines: PLine[]; units: number };
