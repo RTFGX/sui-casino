@@ -117,7 +117,7 @@ export function PrismSlot({ ctx }: { ctx: SlotCtx }) {
     setLast({ digest: ev.digest, payout: ev.payout, bet: ev.bet, capped: ev.capped });
     if (lastE) setCycle({ e: lastE, bet: ev.bet / MIST });
     setSpinning(false);
-    if (!ctx.demo) ctx.after();
+    if (!ctx.demo) ctx.after(ev.digest);
     if (autoRef.current > 0) setAuto((a) => a - 1);
   };
 

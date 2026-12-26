@@ -256,7 +256,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
     setLast({ digest: ev.digest, payout: ev.payout, bet: ev.bet, capped: ev.capped });
     if (e0 && ev.special === 255) setCycle({ e: e0, bet: baseMist / MIST });
     setSpinning(false);
-    ctx.after();
+    ctx.after(ev.digest);
     if (autoRef.current > 0) setAuto((a) => a - 1);
   };
 
