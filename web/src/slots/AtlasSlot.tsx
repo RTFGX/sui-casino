@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Reels, type ReelsHandle } from './Reels';
-import { AtlasBcs, BOOK, BUY_MIN_CAP_X, BUY_PRICE_X10, BUY_RTP, buyPriceMist, demoAtlas, demoAtlasBuy, LINES, MAX_BET, MAX_WIN_X, PAY, RTP, SCATTER, STRIPS, evalSpin, freeSchedule, type SpinEval } from './atlasMath';
+import { AtlasBcs, BOOK, BUY_FREE_SPINS, BUY_MIN_CAP_X, BUY_PRICE_X, BUY_RTP, BUY_RTP_MIN, BUY_SPECIALS, buyPriceMist, demoAtlas, demoAtlasBuy, FREE_SPINS, LINES, MAX_BET, MAX_WIN_X, PAY, RTP, SCATTER, STRIPS, evalSpin, freeSchedule, type SpinEval } from './atlasMath';
 import { LINE_COLORS, SYM_IMG, SYM_NAME } from './atlasArt';
 import { slotSfx } from './slotSound';
 import { confetti } from '../fx';
@@ -155,6 +155,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
     // A bought bonus has no base spin (empty stops); its event `bet` is the price paid.
     const bought = ev.stops.length === 0;
     const baseMist = bought ? betMist : ev.bet;
+    const freeCount = bought ? BUY_FREE_SPINS : FREE_SPINS;
     let e0: SpinEval | null = null;
     let units = 0;
     const minSpin = turbo ? 250 : 650;
@@ -173,11 +174,12 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
       await tl.sleep(1800);
       setShow(null);
       tl.reset(); // a tap hurries only the current step, not the whole bonus
-      setOverlay({ kind: 'fs-intro', count: 10 });
+      setOverlay({ kind: 'fs-intro', count: freeCount });
       await tl.sleep(2000);
       // the atlas opens and its pages turn, slowing down, until the chosen symbol
       const FLIPS = 14;
-      const symAt = (k: number) => (k === FLIPS ? ev.special : (k * 4 + ev.special + 1) % 9);
+      const pool = bought ? BUY_SPECIALS : [0, 1, 2, 3, 4, 5, 6, 7, 8];
+      const symAt = (k: number) => (k === FLIPS ? ev.special : pool[(k * 4 + ev.special + 1) % pool.length]);
       const speed = () => (tl.hurried() ? 0.12 : turbo ? 0.5 : 1);
       setOverlay({ kind: 'pick', sym: symAt(0), prev: symAt(0), k: 0, flip: 900 * speed(), done: false });
       slotSfx.page();
@@ -195,8 +197,8 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
 
       const stopsList: number[][] = [];
       for (let k = 0; k < ev.free.length; k += 5) stopsList.push(ev.free.slice(k, k + 5));
-      const sched = freeSchedule(stopsList, ev.special);
-      let shownTotal = 10;
+      const sched = freeSchedule(stopsList, ev.special, freeCount);
+      let shownTotal = freeCount;
       for (let k = 0; k < sched.length; k++) {
         const s = sched[k];
         setFs({ i: k + 1, total: shownTotal, special: ev.special });
@@ -267,8 +269,8 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
 
   const canSpin = (ctx.connected || !!ctx.demo) && !spinning && !ctx.paused && bet <= maxBet + 1e-9 && bet >= 0.01;
   const lineWin = (sym: number, n: number) => (PAY[sym][n] * bet) / 10;
-  const price = (bet * BUY_PRICE_X10) / 10;
-  // contract: 10% of the bank must cover 15x the price
+  const price = bet * BUY_PRICE_X;
+  // contract: 10% of the bank must cover 10x the price
   const buyBankOk = ctx.bankMist === null || ctx.bankMist / 10 >= BUY_MIN_CAP_X * price * MIST || !!ctx.demo;
   const canBuy = canSpin && buyBankOk && bet <= MAX_BET + 1e-9;
   const bankForBuy = (BUY_MIN_CAP_X * price * 10);
@@ -361,8 +363,8 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
         {buyAsk && (
           <div className="slot-ov ask" onClick={(e) => e.stopPropagation()}>
             <img className="ov-book" src={SYM_IMG[BOOK]} alt="" />
-            <h3>Купить 10 бесплатных вращений за {fmtSui(price, 3)} SUI?</h3>
-            <p>Ставка в бонусе {fmtSui(bet, 3)} SUI. Цена 57,5× ставки, средняя отдача бонуса {fmtSui(BUY_RTP, 1)}%.</p>
+            <h3>Купить {BUY_FREE_SPINS} бесплатных вращений за {fmtSui(price, 3)} SUI?</h3>
+            <p>Ставка в бонусе {fmtSui(bet, 3)} SUI. Цена {BUY_PRICE_X}× ставки, средняя отдача бонуса {fmtSui(BUY_RTP, 1)}%, в обычной игре {fmtSui(RTP, 1)}%.</p>
             <div className="ask-btns">
               <button className="ghost" onClick={() => setBuyAsk(false)}>Отмена</button>
               <button className="primary" onClick={() => { setBuyAsk(false); spin(true); }}>Купить</button>
@@ -380,7 +382,7 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
           <button className="sb-buy" disabled={!canBuy} onClick={() => setBuyAsk(true)}>
             Купить бонус <b>{fmtSui(price, 3)} SUI</b>
           </button>
-          <span className="hint">{buyBankOk ? `10 бесплатных вращений сразу, цена 57,5× ставки, RTP ${fmtSui(BUY_RTP, 1)}%` : `Покупка откроется, когда банк казино вырастет до ${fmtSui(Math.ceil(bankForBuy), 0)} SUI. Уменьшите ставку.`}</span>
+          <span className="hint">{buyBankOk ? `${BUY_FREE_SPINS} бесплатных вращений сразу, цена ${BUY_PRICE_X}× ставки, RTP ${fmtSui(BUY_RTP, 1)}%` : `Покупка откроется, когда банк казино вырастет до ${fmtSui(Math.ceil(bankForBuy), 0)} SUI. Уменьшите ставку.`}</span>
         </div>
       )}
       {err && <p className="err-text slot-err">{err}</p>}
@@ -414,8 +416,8 @@ export function AtlasSlot({ ctx }: { ctx: SlotCtx }) {
                 </g>
               ))}
             </svg>
-            <p className="pt-foot">Выплаты на линии идут слева направо. Теоретический возврат игроку (RTP) {RTP}%, рассчитан полным перебором всех положений барабанов. Максимальный выигрыш за раунд {MAX_WIN_X}× ставки, но не больше 10% банка казино. Весь раунд, включая бесплатные вращения, решается одной транзакцией со случайным числом Sui.</p>
-            <p className="pt-foot">Покупка бонуса: 10 бесплатных вращений сразу за 57,5× ставки, с тем же выбором особого символа и теми же повторами. Средний бонус приносит 55,42× ставки, отдача покупки {fmtSui(BUY_RTP, 1)}%. Покупка доступна, когда 10% банка не меньше 15 цен покупки. Пока банк небольшой, лимит выигрыша за раунд снижает отдачу покупки примерно до 94,5%.</p>
+            <p className="pt-foot">Выплаты на линии идут слева направо. Теоретический возврат игроку (RTP) {RTP}%, рассчитан полным перебором всех положений барабанов. Максимальный выигрыш за раунд {MAX_WIN_X}× ставки, но не больше 10% банка казино. Ставка ограничена 1/10 000 банка, поэтому даже при небольшом банке этот лимит снижает возврат не ниже 95,9%. Весь раунд, включая бесплатные вращения, решается одной транзакцией со случайным числом Sui.</p>
+            <p className="pt-foot">Покупка бонуса: {BUY_FREE_SPINS} бесплатных вращений сразу за {BUY_PRICE_X}× ставки. Особый символ выбирается без туза и совы, 3 Атласа добавляют 10 вращений, как обычно. Средний купленный бонус приносит 92,9× ставки, отдача покупки {fmtSui(BUY_RTP, 1)}%, ниже, чем в обычной игре. Покупка доступна, когда 10% банка не меньше 10 цен покупки. Пока банк небольшой, лимит выигрыша за раунд снижает отдачу покупки, но не ниже {fmtSui(BUY_RTP_MIN, 1)}%.</p>
           </div>
         </div>
       )}

@@ -20,11 +20,17 @@ const EDGE_BPS: u64 = 370;
 const MAX_WIN_X: u64 = 5000;
 const FREE_SPINS: u64 = 10;
 const MAX_FREE: u64 = 50;
-/// Bonus buy price: 57.5x the base bet.
-const BUY_PRICE_X10: u64 = 575;
-const BUY_MIN_CAP_X: u64 = 15;
-/// House edge of the bonus buy, rounded down (RTP 96.4%).
-const BUY_EDGE_BPS: u64 = 360;
+/// Bonus buy price: 100x the base bet.
+const BUY_PRICE_X: u64 = 100;
+/// The payout cap must cover 10 prices (1000x the base bet), which keeps the
+/// RTP of a bought bonus at 91.4% or more.
+const BUY_MIN_CAP_X: u64 = 10;
+/// House edge of the bonus buy, rounded down (RTP 92.9%).
+const BUY_EDGE_BPS: u64 = 700;
+/// A bought bonus is richer than a triggered one: 15 spins, and the two
+/// weakest expanding symbols (4 ace, 7 owl) are left out.
+const BUY_FREE_SPINS: u64 = 15;
+const BUY_SPECIALS: vector<u8> = vector[0, 1, 2, 3, 5, 6, 8];
 const EBadBet: u64 = 10;
 
 /// Reel strips, 5 x 38, symbols: 0..4 = 10 J Q K A, 5 hourglass, 6 astrolabe,
@@ -61,7 +67,7 @@ entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContex
     let mut free_stops = vector[];
     if (books >= 3) {
         special = g.generate_u8_in_range(0, 8);
-        let (u, f) = free_spins(&mut g, &t, special);
+        let (u, f) = free_spins(&mut g, &t, special, FREE_SPINS);
         units = units + u;
         free_stops = f;
     };
@@ -82,19 +88,19 @@ entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContex
     });
 }
 
-/// Bonus buy: pay BUY_PRICE_X10 / 10 times `bet` and get the 10 free spins
-/// straight away (random expanding symbol, retriggers as usual). `bet` is
-/// the base bet the wins are paid on. The event has empty `stops`.
-/// Bonus EV is 55.42x bet (exact), so RTP 96.4% at 57.5x.
+/// Bonus buy: pay BUY_PRICE_X times `bet` and get 15 free spins straight away
+/// (expanding symbol from BUY_SPECIALS, retriggers as usual). `bet` is the
+/// base bet the wins are paid on. The event has empty `stops`.
+/// Bonus EV is 92.93x bet (exact), so RTP 92.9% at 100x.
 entry fun buy_bonus(house: &mut House, r: &Random, payment: Coin<SUI>, bet: u64, ctx: &mut TxContext) {
     assert!(bet >= 10_000_000 && bet <= MAX_BET, EBadBet);
-    assert!(payment.value() == bet * BUY_PRICE_X10 / 10, EBadBet);
-    // the bank cap must cover at least 2000x the base bet (~35 prices)
-    let (paid, cap) = casino::slot_open_x(house, payment, MAX_BET * BUY_PRICE_X10 / 10, BUY_MIN_CAP_X, BUY_EDGE_BPS, ctx);
+    assert!(payment.value() == bet * BUY_PRICE_X, EBadBet);
+    let (paid, cap) = casino::slot_open_x(house, payment, MAX_BET * BUY_PRICE_X, BUY_MIN_CAP_X, BUY_EDGE_BPS, ctx);
     let mut g = new_generator(r, ctx);
     let t = tables();
-    let special = g.generate_u8_in_range(0, 8);
-    let (units, free_stops) = free_spins(&mut g, &t, special);
+    let specials = BUY_SPECIALS;
+    let special = specials[g.generate_u8_in_range(0, 6) as u64];
+    let (units, free_stops) = free_spins(&mut g, &t, special, BUY_FREE_SPINS);
     let full = ((bet as u128) * (units as u128) / 10) as u64;
     let mut payout = full;
     if (payout > bet * MAX_WIN_X) payout = bet * MAX_WIN_X;
@@ -103,11 +109,11 @@ entry fun buy_bonus(house: &mut House, r: &Random, payment: Coin<SUI>, bet: u64,
     event::emit(AtlasSpin { player: ctx.sender(), bet: paid, stops: vector[], special, free_stops, units, payout, capped: payout < full });
 }
 
-/// 10 free spins with an expanding `special`, +10 on 3+ Atlases (max 50).
-fun free_spins(g: &mut RandomGenerator, t: &Tables, special: u8): (u64, vector<u8>) {
+/// `count` free spins with an expanding `special`, +10 on 3+ Atlases (max 50).
+fun free_spins(g: &mut RandomGenerator, t: &Tables, special: u8, count: u64): (u64, vector<u8>) {
     let mut units = 0;
     let mut free_stops = vector[];
-    let mut left = FREE_SPINS;
+    let mut left = count;
     let mut done = 0;
     while (left > 0) {
         left = left - 1;
@@ -188,3 +194,7 @@ fun eval(t: &Tables, stops: &vector<u8>, special: u8): (u64, u64) {
 
 #[test_only]
 public fun eval_for_testing(stops: vector<u8>, special: u8): (u64, u64) { eval(&tables(), &stops, special) }
+
+/// Expanding symbol and number of free spins of a settled round.
+#[test_only]
+public fun bonus_for_testing(e: &AtlasSpin): (u8, u64) { (e.special, e.free_stops.length() / REELS) }

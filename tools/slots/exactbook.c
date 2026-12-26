@@ -29,5 +29,11 @@ int main(){
   double fs1=0; for(int sp=0;sp<9;sp++) fs1+=(ex[sp]/n)*10/10.0/9; // expand: pay*10 lines /10 -> x total
   double perSpin=base+fs1; // a free spin = base-like win + expansion
   double fsround=es*perSpin;
+  // bonus buy: 15 spins, expanding symbol without the ace (4) and the owl (7), price 100x
+  double Q[52][52]={{0}}; Q[0][15]=1; double eb=0;
+  for(int d=0;d<50;d++)for(int lf=1;lf<=50;lf++){double pr=Q[d][lf];if(pr==0)continue;eb+=pr;
+    int nd=d+1,nl=lf-1; if(nd+nl+10<=50){Q[nd][nl+10]+=pr*p3;Q[nd][nl]+=pr*(1-p3);}else Q[nd][nl]+=pr;}
+  double fb=0; for(int sp=0;sp<9;sp++) if(sp!=4&&sp!=7) fb+=(ex[sp]/n)/7;
+  printf("bonus buy: E[spins] %.3f  EV %.4fx  RTP %.4f%% at 100x\n",eb,eb*(base+fb),eb*(base+fb));
   printf("base %.4f%%  p3 1/%.1f  E[spins] %.3f  fs/round %.4fx  fs RTP %.4f%%  TOTAL %.4f%%  hit %.4f\n",base*100,1/p3,es,fsround,p3*fsround*100,(base+p3*fsround)*100,(double)hit/n);
 }
