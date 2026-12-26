@@ -48,7 +48,7 @@ public struct AtlasSpin has copy, drop {
 }
 
 entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContext) {
-    let (amount, cap) = casino::slot_open(house, bet, MAX_BET);
+    let (amount, cap) = casino::slot_open(house, bet, MAX_BET, ctx);
     let mut g = new_generator(r, ctx);
     let t = tables();
     let stops = draw(&mut g);
@@ -86,7 +86,7 @@ entry fun buy_bonus(house: &mut House, r: &Random, payment: Coin<SUI>, bet: u64,
     assert!(bet >= 10_000_000 && bet <= MAX_BET, EBadBet);
     assert!(payment.value() == bet * BUY_PRICE_X10 / 10, EBadBet);
     // the bank cap must cover at least 2000x the base bet (~35 prices)
-    let (paid, cap) = casino::slot_open_x(house, payment, MAX_BET * BUY_PRICE_X10 / 10, BUY_MIN_CAP_X);
+    let (paid, cap) = casino::slot_open_x(house, payment, MAX_BET * BUY_PRICE_X10 / 10, BUY_MIN_CAP_X, ctx);
     let mut g = new_generator(r, ctx);
     let t = tables();
     let special = g.generate_u8_in_range(0, 8);

@@ -4,6 +4,9 @@ import { DAppKitProvider } from '@mysten/dapp-kit-react';
 import { dAppKit } from './config';
 import App from './App';
 import './index.css';
+import { captureRef } from './referral';
+
+captureRef();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

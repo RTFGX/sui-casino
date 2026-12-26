@@ -9,7 +9,7 @@ registerSuiSnapWallet();
 
 export const PACKAGE = '0x3bc2d2f9be4ad2be8cb72e5c31a127d452bbb4756ba95995c10a7361f3ea4820';
 /** Latest upgraded package: new modules (slots) live here; their event types use this id. */
-export const LATEST = '0xd4df90923f02d7df6a076c5dc051294c1acd29896667d9f37c66126ee2a88138';
+export const LATEST = '0xbe74c0df967352e5f52d07c3115c9ccc1d4352036d3c9707c3887ee60c38d48f';
 /** Package version in which each slot module (and its event type) first appeared. */
 export const ATLAS_PKG = '0x621fb1fe4078bbd3d9d484dc2a2ca92c397497b8aefd37c99e2eaee7d858344b';
 export const ORACLE_PKG = '0x2ca9ae3fede6e20f9fcee445c918840a720654729f9591c737dc3e56aa2fbc67';

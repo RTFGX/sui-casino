@@ -31,3 +31,12 @@ House edge is 2% on every game. Each bet is placed and settled in one transactio
 - Max profit per bet is 5% of the bank; max bet and pause are set with the `AdminCap`.
 
 Testnet only. Not audited.
+
+## Партнёрская программа (RevShare, on-chain)
+
+Модуль `casino::affiliate`, учёт хранится динамическими полями на объекте House, так что все игры (монетка, кости, краш, слоты, покупка бонуса) учитываются автоматически.
+
+- Ссылка партнёра: `https://rtfgx.github.io/sui-casino/?ref=<адрес>`. При первой ставке сайт добавляет в ту же транзакцию `casino::bind_referrer`; привязка навсегда, себя пригласить нельзя.
+- Партнёр получает `share` (по умолчанию 30%, максимум 50%, меняет `set_affiliate_share` с AdminCap) от дохода казино с его игроков: ставка в плюс, выигрыш в минус, с пожизненным переносом минуса.
+- `claim_commission` выводит начисленное из банка казино. Просмотр: `affiliate_stats`, `referrer_of`, `affiliate_share`.
+- Проверка в тестнете: `deploy/aff.mjs play|stats|claim`.
