@@ -9,3 +9,4 @@ node_modules
 deploy/aff-player.key
 testcoin/build/
 tools/slots/seven/tables.h
+tools/slots/seven/sim
