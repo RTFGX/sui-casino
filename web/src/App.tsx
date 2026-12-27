@@ -283,11 +283,14 @@ export default function App() {
     try {
       if (coin.id === 'usdc') {
         const tx = new Transaction();
-        tx.transferObjects([tx.moveCall({ target: `${coin.type.split('::')[0]}::tusdc::claim`, arguments: [tx.object(USDC_FAUCET)] })], account.address);
+        // One claim is 100 tUSDC, exactly one bonus at the default bet: ten at once leave money to play with.
+        const claims = Array.from({ length: 10 }, () => tx.moveCall({ target: `${coin.type.split('::')[0]}::tusdc::claim`, arguments: [tx.object(USDC_FAUCET)] }));
+        tx.mergeCoins(claims[0], claims.slice(1));
+        tx.transferObjects([claims[0]], account.address);
         const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
         if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
         await client.core.waitForTransaction({ digest: res.Transaction.digest });
-        setFaucet({ state: 'ok', msg: '+100 tUSDC' });
+        setFaucet({ state: 'ok', msg: '+1000 tUSDC' });
         sfx.win(); loadBalance().catch(() => {});
         setTimeout(() => setFaucet({ state: 'idle' }), 4000);
         return;

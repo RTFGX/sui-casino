@@ -38,7 +38,7 @@ async function bets() {
   await connect(p);
   for (const sym of ['SUI', 'tUSDC']) {
     if ((await p.locator('.wallet-pill .cur').innerText()).trim() !== sym) await p.locator('.wallet-pill .cur').click();
-    if (sym === 'tUSDC') { await p.locator('button.get').click(); await p.getByText('+100 tUSDC').waitFor({ timeout: 30000 }); }
+    if (sym === 'tUSDC') { await p.locator('button.get').click(); await p.getByText('+1000 tUSDC').waitFor({ timeout: 30000 }); }
     await p.waitForTimeout(3000);
     for (const [game, amount] of [['coin', sym === 'SUI' ? '0.005' : '1'], ['dice', sym === 'SUI' ? '0.005' : '1'], ['atlas'], ['prism'], ['oracle']]) {
       await p.evaluate((h) => { location.hash = h; }, game);
