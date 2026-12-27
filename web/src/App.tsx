@@ -19,14 +19,20 @@ import { OracleSlot } from './slots/OracleSlot';
 import { ORACLE_IMG } from './slots/oracleArt';
 import { SYM_IMG as ATLAS_IMG } from './slots/atlasArt';
 import { fundsHint, slotGasMist, type SlotCtx } from './slots/slotKit';
+import { SevenSlot } from './slots/seven/SevenSlot';
+import { IMG as SEVEN_IMG } from './slots/seven/art';
+import { GAME_NO, type SevenId } from './slots/seven/games';
+import { THEMES } from './slots/seven/themes';
 import './slots/slots.css';
 import { Partners } from './Partners';
 import { Bank } from './Bank';
 import { readPool, type PoolState } from './pool';
 import { addBind, readReferrer, readPaused, storedRef } from './referral';
 
-type Game = 'coin' | 'dice' | 'crash' | 'atlas' | 'prism' | 'oracle';
-const SLOTS: Game[] = ['atlas', 'prism', 'oracle'];
+type Game = 'coin' | 'dice' | 'crash' | 'atlas' | 'prism' | 'oracle' | SevenId;
+const SEVEN = Object.keys(THEMES) as SevenId[];
+const isSeven = (g: Game): g is SevenId => (SEVEN as Game[]).includes(g);
+const SLOTS: Game[] = ['atlas', 'prism', 'oracle', ...SEVEN];
 const GAMES: { id: Game; name: string; tag: string }[] = [
   { id: 'coin', name: 'Монетка', tag: 'x1.96 · шанс 50%' },
   { id: 'dice', name: 'Кости', tag: 'до x98' },
@@ -34,12 +40,19 @@ const GAMES: { id: Game; name: string; tag: string }[] = [
   { id: 'atlas', name: 'Звёздный атлас', tag: 'слот · до 5000×' },
   { id: 'prism', name: 'Призма', tag: 'слот · повторы' },
   { id: 'oracle', name: 'Небесный оракул', tag: 'слот · множители' },
+  { id: 'pearl', name: THEMES.pearl.name, tag: 'слот · сбор жемчуга' },
+  { id: 'honey', name: THEMES.honey.name, tag: 'слот · соты до 32×' },
+  { id: 'fjord', name: THEMES.fjord.name, tag: 'слот · 117 649 способов' },
+  { id: 'caravan', name: THEMES.caravan.name, tag: 'слот · Grand 1000×' },
+  { id: 'gelato', name: THEMES.gelato.name, tag: 'слот · множители до 100×' },
+  { id: 'cats', name: THEMES.cats.name, tag: 'слот · липкие коты' },
+  { id: 'tea', name: THEMES.tea.name, tag: 'слот · 1024 способа' },
 ];
 type View = 'lobby' | 'game' | 'partners' | 'bank';
 type Page = Game | 'partners' | 'bank' | '';
-const ALL: Game[] = ['coin', 'dice', 'crash', 'atlas', 'prism', 'oracle'];
+const ALL: Game[] = ['coin', 'dice', 'crash', ...SLOTS];
 const viewOf = (h: string): View => { const k = h.slice(1); return k === 'partners' || k === 'bank' ? k : (ALL as string[]).includes(k) ? 'game' : 'lobby'; };
-const FEED_NAME: Record<number, string> = { 0: 'Монетка', 1: 'Кости', 2: 'Краш', 10: 'Звёздный атлас', 11: 'Призма', 12: 'Небесный оракул' };
+const FEED_NAME: Record<number, string> = { 0: 'Монетка', 1: 'Кости', 2: 'Краш', 10: 'Звёздный атлас', 11: 'Призма', 12: 'Небесный оракул', ...Object.fromEntries(SEVEN.map((g) => [GAME_NO[g], THEMES[g].name])) };
 
 const HouseBcs = bcs.struct('House', {
   id: bcs.Address, bank: bcs.u64(), max_bet: bcs.u64(), paused: bcs.bool(), bets: bcs.u64(), wagered: bcs.u64(), paid_out: bcs.u64(),
@@ -57,10 +70,11 @@ const resultText = (b: { game: number; result: number }) =>
   b.game >= 10 ? (b.result ? (b.game === 11 ? 'повторы' : 'бонус') : 'вращение') : b.game === 0 ? (b.result === 0 ? 'Орёл' : 'Решка') : b.game === 1 ? String(b.result) : `${(b.result / 100).toFixed(2)}×`;
 const multText = (b: { bet: number; payout: number; won: boolean }) => (b.won ? `${(b.payout / b.bet).toFixed(2)}×` : '0.00×');
 
+/** Main symbol of a slot. */
+const slotImg = (g: Game) => (g === 'atlas' ? ATLAS_IMG[9] : g === 'prism' ? PRISM_IMG[7] : isSeven(g) ? SEVEN_IMG[g][THEMES[g].mascot] : ORACLE_IMG[9]);
+
 function GameArt({ id }: { id: Game }) {
-  if (id === 'atlas') return <img className="slot-art" src={ATLAS_IMG[9]} alt="" />;
-  if (id === 'prism') return <img className="slot-art" src={PRISM_IMG[7]} alt="" />;
-  if (id === 'oracle') return <img className="slot-art" src={ORACLE_IMG[9]} alt="" />;
+  if (SLOTS.includes(id)) return <img className="slot-art" src={slotImg(id)} alt="" />;
   if (id === 'coin')
     return (
       <svg viewBox="0 0 120 80" aria-hidden="true">
@@ -402,7 +416,7 @@ export default function App() {
         <aside className="side" aria-label="Меню">
           {navItem('', 'Лобби', ico(I_HOME), view === 'lobby')}
           <div className="side-h">Слоты</div>
-          {GAMES.filter((g) => SLOTS.includes(g.id)).map((g) => navItem(g.id, g.name, <img src={g.id === 'atlas' ? ATLAS_IMG[9] : g.id === 'prism' ? PRISM_IMG[7] : ORACLE_IMG[9]} alt="" />, view === 'game' && game === g.id))}
+          {GAMES.filter((g) => SLOTS.includes(g.id)).map((g) => navItem(g.id, g.name, <img src={slotImg(g.id)} alt="" />, view === 'game' && game === g.id))}
           <div className="side-h">Игры казино</div>
           {GAMES.filter((g) => !SLOTS.includes(g.id)).map((g) => navItem(g.id, g.name, ico(g.id === 'coin' ? 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v10' : g.id === 'dice' ? I_DICE : 'M4 19C10 18 15 13 19 5M15 5h4v4'), view === 'game' && game === g.id))}
           <div className="side-h">Заработать</div>
@@ -433,7 +447,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="row-h"><h2>Слоты</h2><span>{GAMES.filter((g) => SLOTS.includes(g.id)).length} игры</span></div>
+              <div className="row-h"><h2>Слоты</h2><span>{SLOTS.length} игр</span></div>
               <div className="tiles">{GAMES.filter((g) => SLOTS.includes(g.id)).map(tile)}</div>
               <div className="row-h"><h2>Игры казино</h2><span>преимущество казино 2%</span></div>
               <div className="tiles">{GAMES.filter((g) => !SLOTS.includes(g.id)).map(tile)}</div>
@@ -452,6 +466,7 @@ export default function App() {
               {game === 'atlas' && <AtlasSlot key={coin.id} ctx={slotCtx} />}
               {game === 'prism' && <PrismSlot key={coin.id} ctx={slotCtx} />}
               {game === 'oracle' && <OracleSlot key={coin.id} ctx={slotCtx} />}
+              {isSeven(game) && <SevenSlot key={`${game}-${coin.id}`} id={game} ctx={slotCtx} />}
             </section>
           ) : (
           <section className="table">

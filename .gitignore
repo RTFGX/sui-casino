@@ -8,3 +8,4 @@ deploy/bytecode.json
 node_modules
 deploy/aff-player.key
 testcoin/build/
+tools/slots/seven/tables.h

@@ -260,6 +260,13 @@ body { background: radial-gradient(1200px 600px at 70% -10%, #172446 0%, transpa
 .t-atlas { background: radial-gradient(100% 70% at 50% 30%, #3A4FA8, #17204A 70%); }
 .t-prism { background: radial-gradient(100% 70% at 50% 30%, #8A2E9E, #2C0F3F 70%); }
 .t-oracle { background: radial-gradient(100% 70% at 50% 30%, #11808A, #0A2A3A 70%); }
+.t-pearl { background: radial-gradient(100% 70% at 50% 30%, #1FA7C8, #07304F 75%); }
+.t-honey { background: radial-gradient(100% 70% at 50% 30%, #6FBF4A, #24561F 75%); }
+.t-fjord { background: radial-gradient(100% 70% at 50% 30%, #2F8480, #0B2136 75%); }
+.t-caravan { background: radial-gradient(100% 70% at 50% 30%, #F08A3C, #6B1D4A 75%); }
+.t-gelato { background: radial-gradient(100% 70% at 50% 30%, #FF9ECF, #A82B66 80%); }
+.t-cats { background: radial-gradient(100% 70% at 50% 30%, #6B49B8, #1C1048 75%); }
+.t-tea { background: radial-gradient(100% 70% at 50% 30%, #C4392F, #4A0D0D 75%); }
 .t-coin { background: radial-gradient(100% 70% at 50% 30%, #9C6A12, #3A2508 70%); }
 .t-dice { background: radial-gradient(100% 70% at 50% 30%, #157A47, #0A2C1E 70%); }
 .t-crash { background: radial-gradient(100% 70% at 50% 30%, #A8481B, #3A1608 70%); }
