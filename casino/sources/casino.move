@@ -1,9 +1,14 @@
 /// SUI Casino (testnet): coin flip, dice and crash, settled in one transaction
-/// with Sui native randomness (0x8). The house is a shared object holding
-/// the bankroll. House edge is 2% on every game.
+/// with Sui native randomness (0x8). House edge is 2% on every game.
+///
+/// Since v11 bets are played against the depositor pool of their coin
+/// (`casino::pool`). House keeps the pause flag, the version gate and the
+/// affiliate bindings. Its own bank belongs to versions v1-v10 and now only pays
+/// the commission earned there.
 module casino::casino;
 
 use casino::affiliate;
+use casino::pool::{Pool, Round};
 use sui::balance::{Self, Balance};
 use sui::coin::{Self, Coin};
 use sui::dynamic_field as df;
@@ -13,28 +18,20 @@ use sui::sui::SUI;
 
 // === Errors ===
 const EPaused: u64 = 1;
-const EBetTooSmall: u64 = 2;
-const EBetTooLarge: u64 = 3;
 const EBadChoice: u64 = 4;
-const EHouseTooSmall: u64 = 5;
-const EInsufficientBank: u64 = 6;
 const EOldVersion: u64 = 7;
 const EBadVersion: u64 = 8;
 
 /// Version of this package. Bump it on every upgrade. Every published version
 /// stays callable on chain for ever, so all player functions check it against
 /// the minimum stored on House (see `set_min_version`).
-const VERSION: u64 = 10;
+const VERSION: u64 = 11;
 
 // === Game ids (used in events) ===
 const GAME_COIN: u8 = 0;
 const GAME_DICE: u8 = 1;
 const GAME_CRASH: u8 = 2;
 
-/// 0.01 SUI
-const MIN_BET: u64 = 10_000_000;
-/// Max profit of a single bet = bank / RISK_DIVISOR (5% of the bank).
-const RISK_DIVISOR: u64 = 20;
 /// Return to player, in percent (house edge 2%).
 const RTP: u64 = 98;
 const EDGE_BPS: u64 = 200;
@@ -84,9 +81,9 @@ fun init(ctx: &mut TxContext) {
     transfer::transfer(AdminCap { id: object::new(ctx) }, ctx.sender());
 }
 
-// === Bankroll ===
+// === Old bank (v1-v10) ===
 
-/// Anyone can add SUI to the bank.
+/// Adds SUI to the old bank.
 public fun fund(house: &mut House, c: Coin<SUI>, ctx: &TxContext) {
     event::emit(Funded { from: ctx.sender(), amount: c.value() });
     house.bank.join(c.into_balance());
@@ -115,8 +112,12 @@ public fun set_min_version(_: &AdminCap, house: &mut House, version: u64) {
     else df::add(&mut house.id, MinVersionKey {}, version);
 }
 
-fun assert_live(house: &House) {
+public(package) fun assert_version(house: &House) {
     assert!(VERSION >= min_version(house), EOldVersion);
+}
+
+fun assert_live(house: &House) {
+    assert_version(house);
     assert!(!is_paused(house), EPaused);
 }
 
@@ -135,43 +136,43 @@ public fun min_version(house: &House): u64 {
 // other contract can wrap them and revert unfavourable results.
 
 /// Coin flip: guess 0 (heads) or 1 (tails). Pays 1.96x.
-entry fun coin_flip(house: &mut House, r: &Random, bet: Coin<SUI>, side: u8, ctx: &mut TxContext) {
+entry fun coin_flip<T>(house: &House, pool: &mut Pool<T>, r: &Random, bet: Coin<T>, side: u8, ctx: &mut TxContext) {
     assert!(side < 2, EBadChoice);
     let amount = bet.value();
-    let payout = amount * 2 * RTP / 100;
+    let payout = mul_div(amount, 2 * RTP, 100);
     let mut g = new_generator(r, ctx);
     let result = g.generate_u8_in_range(0, 1);
-    settle(house, bet, GAME_COIN, side as u64, result as u64, result == side, payout, ctx);
+    settle(house, pool, bet, GAME_COIN, side as u64, result as u64, result == side, payout, ctx);
 }
 
 /// Dice: roll 1..100, win if roll <= target (target 1..95).
 /// Pays 98 / target (e.g. target 49 -> 2x).
-entry fun dice(house: &mut House, r: &Random, bet: Coin<SUI>, target: u8, ctx: &mut TxContext) {
+entry fun dice<T>(house: &House, pool: &mut Pool<T>, r: &Random, bet: Coin<T>, target: u8, ctx: &mut TxContext) {
     assert!(target >= 1 && target <= 95, EBadChoice);
     let amount = bet.value();
-    let payout = amount * RTP / (target as u64);
+    let payout = mul_div(amount, RTP, target as u64);
     let mut g = new_generator(r, ctx);
     let roll = g.generate_u8_in_range(1, 100);
-    settle(house, bet, GAME_DICE, target as u64, roll as u64, roll <= target, payout, ctx);
+    settle(house, pool, bet, GAME_DICE, target as u64, roll as u64, roll <= target, payout, ctx);
 }
 
 /// Crash (instant): pick a cash-out multiplier x100 (101 = 1.01x .. 10000 = 100x).
 /// A crash point is drawn; win if it is >= your target. Pays target.
-entry fun crash(house: &mut House, r: &Random, bet: Coin<SUI>, target_x100: u64, ctx: &mut TxContext) {
+entry fun crash<T>(house: &House, pool: &mut Pool<T>, r: &Random, bet: Coin<T>, target_x100: u64, ctx: &mut TxContext) {
     assert!(target_x100 >= 101 && target_x100 <= 10_000, EBadChoice);
     let amount = bet.value();
-    let payout = amount * target_x100 / 100;
+    let payout = mul_div(amount, target_x100, 100);
     let mut g = new_generator(r, ctx);
     let u = g.generate_u64_in_range(0, 999_999);
     // crash point = 0.98 / (1 - u), in hundredths; P(point >= t) = 0.98 / t
     let point = RTP * 1_000_000 / (1_000_000 - u);
-    settle(house, bet, GAME_CRASH, target_x100, point, point >= target_x100, payout, ctx);
+    settle(house, pool, bet, GAME_CRASH, target_x100, point, point >= target_x100, payout, ctx);
 }
 
-#[allow(lint(self_transfer))]
-fun settle(
-    house: &mut House,
-    bet: Coin<SUI>,
+fun settle<T>(
+    house: &House,
+    pool: &mut Pool<T>,
+    bet: Coin<T>,
     game: u8,
     choice: u64,
     result: u64,
@@ -179,80 +180,30 @@ fun settle(
     payout: u64,
     ctx: &mut TxContext,
 ) {
-    assert_live(house);
     let amount = bet.value();
-    assert!(amount >= MIN_BET, EBetTooSmall);
-    assert!(amount <= house.max_bet, EBetTooLarge);
-    let bank = house.bank.value();
-    assert!(bank > 0, EHouseTooSmall);
-    assert!(payout - amount <= bank / RISK_DIVISOR, EInsufficientBank);
-
-    house.bank.join(bet.into_balance());
-    house.bets = house.bets + 1;
-    house.wagered = house.wagered + amount;
-
-    let player = ctx.sender();
-    affiliate::record(&mut house.id, player, amount, if (won) payout else 0, EDGE_BPS);
+    let round = open(house, pool, bet, 1, EDGE_BPS);
     // The losing path must never cost more gas (or create more objects) than
     // the winning path, or a player could set a gas budget that aborts only
     // losing bets. Keep the payout the only difference between the two.
-    if (won) {
-        house.paid_out = house.paid_out + payout;
-        transfer::public_transfer(coin::take(&mut house.bank, payout, ctx), player);
-    };
-    event::emit(BetSettled { game, player, bet: amount, choice, result, won, payout: if (won) payout else 0 });
+    let payout = if (won) payout else 0;
+    close(house, pool, round, payout, ctx);
+    event::emit(BetSettled { game, player: ctx.sender(), bet: amount, choice, result, won, payout });
 }
 
-// === Slots (used by the slot modules of this package) ===
+fun mul_div(a: u64, b: u64, c: u64): u64 { ((a as u128) * (b as u128) / (c as u128)) as u64 }
 
-/// Bank share a single slot round may pay out at most (bank / 10).
-const SLOT_RISK_DIVISOR: u64 = 10;
-/// A slot bet is accepted only if the bank-based cap is at least this many bets,
-/// so a bet is at most bank / 10000. A lower cap cuts big wins and with them the
-/// real RTP (Star Atlas: 88.1% at 100 bets, 95.9% at 1000, 96.29% uncapped).
-const SLOT_MIN_CAP_X: u64 = 1000;
+// === Rounds (used by all games of this package) ===
 
-/// Takes a slot bet into the bank. Returns (bet amount, max payout for this
-/// round). `edge_bps` is the house edge of the game, rounded down (affiliate
-/// commission). The max payout is fixed before randomness is drawn: 10% of the bank.
-public(package) fun slot_open(house: &mut House, bet: Coin<SUI>, max_bet: u64, edge_bps: u64, ctx: &TxContext): (u64, u64) {
+/// Takes a bet worth `units` base bets into the pool (see `pool::open`).
+/// `edge_bps` is the house edge of the game, rounded down.
+public(package) fun open<T>(house: &House, pool: &mut Pool<T>, bet: Coin<T>, units: u64, edge_bps: u64): Round<T> {
     assert_live(house);
-    let amount = bet.value();
-    assert!(amount >= MIN_BET, EBetTooSmall);
-    assert!(amount <= max_bet && amount <= house.max_bet, EBetTooLarge);
-    let cap = house.bank.value() / SLOT_RISK_DIVISOR;
-    assert!(cap >= amount * SLOT_MIN_CAP_X, EInsufficientBank);
-    house.bank.join(bet.into_balance());
-    house.bets = house.bets + 1;
-    house.wagered = house.wagered + amount;
-    affiliate::record(&mut house.id, ctx.sender(), amount, 0, edge_bps);
-    (amount, cap)
+    pool.open(bet, units, edge_bps)
 }
 
-/// Like `slot_open`, for purchases (bonus buy): the stake may be up to
-/// `max_bet`, and the bank-based cap must be at least `min_cap_x` stakes.
-public(package) fun slot_open_x(house: &mut House, bet: Coin<SUI>, max_bet: u64, min_cap_x: u64, edge_bps: u64, ctx: &TxContext): (u64, u64) {
-    assert_live(house);
-    let amount = bet.value();
-    assert!(amount >= MIN_BET, EBetTooSmall);
-    assert!(amount <= max_bet, EBetTooLarge);
-    let cap = house.bank.value() / SLOT_RISK_DIVISOR;
-    assert!(cap >= amount * min_cap_x, EInsufficientBank);
-    house.bank.join(bet.into_balance());
-    house.bets = house.bets + 1;
-    house.wagered = house.wagered + amount;
-    affiliate::record(&mut house.id, ctx.sender(), amount, 0, edge_bps);
-    (amount, cap)
-}
-
-/// Pays a slot win to the sender.
-#[allow(lint(self_transfer))]
-public(package) fun slot_pay(house: &mut House, payout: u64, ctx: &mut TxContext) {
-    if (payout > 0) {
-        house.paid_out = house.paid_out + payout;
-        affiliate::record(&mut house.id, ctx.sender(), 0, payout, 0);
-        transfer::public_transfer(coin::take(&mut house.bank, payout, ctx), ctx.sender());
-    }
+/// Pays the round and books it for the player's referrer.
+public(package) fun close<T>(house: &House, pool: &mut Pool<T>, round: Round<T>, payout: u64, ctx: &mut TxContext) {
+    pool.close(&house.id, round, payout, ctx);
 }
 
 // === Affiliate program, see `casino::affiliate` ===
@@ -264,10 +215,11 @@ public fun bind_referrer(house: &mut House, referrer: address, ctx: &TxContext) 
     affiliate::bind(&mut house.id, ctx.sender(), referrer);
 }
 
-/// Pays the sender's claimable affiliate commission from the bank.
+/// Pays the commission earned before v11, from the old bank. For later bets see
+/// `lp::claim_commission`.
 public fun claim_commission(house: &mut House, ctx: &mut TxContext) {
     assert_live(house);
-    let amount = affiliate::take_claimable(&mut house.id, ctx.sender());
+    let amount = affiliate::take_claimable(&mut house.id, ctx.sender(), house.bank.value());
     house.paid_out = house.paid_out + amount;
     transfer::public_transfer(coin::take(&mut house.bank, amount, ctx), ctx.sender());
 }
@@ -303,7 +255,7 @@ public fun affiliate_terms(house: &House): (u64, u64, u64) { affiliate::terms(&h
 public fun affiliate_mode(house: &House, referrer: address): u8 { affiliate::chosen_mode(&house.id, referrer) }
 public fun player_affiliate_mode(house: &House, player: address): u8 { affiliate::player_mode(&house.id, player) }
 public fun referrer_of(house: &House, player: address): Option<address> { affiliate::referrer_of(&house.id, player) }
-/// Both modes together: (players, bets, wagered, won_by_players, claimable, claimed)
+/// Before v11, both modes together: (players, bets, wagered, won_by_players, claimable, claimed)
 public fun affiliate_stats(house: &House, referrer: address): (u64, u64, u64, u64, u64, u64) {
     let (p0, b0, w0, o0, a0, c0) = affiliate::stats(&house.id, referrer, 0);
     let (p1, b1, w1, o1, a1, c1) = affiliate::stats(&house.id, referrer, 1);

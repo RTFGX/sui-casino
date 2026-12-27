@@ -62,11 +62,12 @@ const spin = () => p.locator('.sb-spin').click();
 const open = async (g) => { await p.evaluate((h) => { location.hash = h; }, g); await p.waitForTimeout(1500); };
 
 await p.locator('.slot-bar .sb-small').nth(1).click(); // fast play
-await round('atlas bonus', 1, async () => { await p.locator('.sb-buy').click(); await p.locator('.slot-stage').getByRole('button', { name: /^Купить/ }).click(); }, '.sb-spin.busy', true);
-await round('atlas spin', 0.01, spin, '.sb-spin.busy');
-await open('prism'); await round('prism spin', 0.01, spin, '.sb-spin.busy');
-await open('oracle'); await round('oracle spin', 0.01, spin, '.sb-spin.busy');
-await open('coin'); await p.locator('#amt').fill('0.01');
-await round('coin', 0.01, () => p.locator('button.play').click(), '#amt:disabled');
+const price = parseFloat((await p.locator('.sb-buy b').innerText()).replace(',', '.')), bet = price / 100; // the bet follows the bank
+await round('atlas bonus', price, async () => { await p.locator('.sb-buy').click(); await p.locator('.slot-stage').getByRole('button', { name: /^Купить/ }).click(); }, '.sb-spin.busy', true);
+await round('atlas spin', bet, spin, '.sb-spin.busy');
+await open('prism'); await round('prism spin', bet, spin, '.sb-spin.busy');
+await open('oracle'); await round('oracle spin', bet, spin, '.sb-spin.busy');
+await open('coin'); await p.locator('#amt').fill(String(bet));
+await round('coin', bet, () => p.locator('button.play').click(), '#amt:disabled');
 await b.close();
 process.exit(bad ? 1 : 0);

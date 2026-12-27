@@ -6,14 +6,12 @@
 module casino::prism;
 
 use casino::casino::{Self, House};
+use casino::pool::Pool;
 use sui::coin::Coin;
 use sui::event;
 use sui::random::{Random, RandomGenerator, new_generator};
-use sui::sui::SUI;
 
 const WILD: u8 = 7;
-/// 0.1 SUI
-const MAX_BET: u64 = 100_000_000;
 /// House edge, rounded down (RTP 95.99%).
 const EDGE_BPS: u64 = 400;
 const MAX_WIN_X: u64 = 500;
@@ -42,8 +40,10 @@ public struct Tables has drop { strips: vector<u8>, lens: vector<u64>, offs: vec
 
 fun tables(): Tables { Tables { strips: STRIPS, lens: LENS, offs: OFFS, pay: PAY, lines: LINES } }
 
-entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContext) {
-    let (amount, cap) = casino::slot_open(house, bet, MAX_BET, EDGE_BPS, ctx);
+entry fun spin<T>(house: &House, pool: &mut Pool<T>, r: &Random, bet: Coin<T>, ctx: &mut TxContext) {
+    let amount = bet.value();
+    let round = casino::open(house, pool, bet, 1, EDGE_BPS);
+    let cap = round.round_cap();
     let mut g = new_generator(r, ctx);
     let t = tables();
     let mut stops = vector[];
@@ -53,7 +53,7 @@ entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContex
     let (mut units, mut held) = eval(&t, &stops, 0);
     let mut respins = vector[];
     let mut new_wilds = held;
-    let mut n = 0;
+    let mut n = 0u64;
     while (new_wilds != 0 && n < 3) {
         n = n + 1;
         let mut reel = 0;
@@ -71,7 +71,7 @@ entry fun spin(house: &mut House, r: &Random, bet: Coin<SUI>, ctx: &mut TxContex
     let mut payout = full;
     if (payout > amount * MAX_WIN_X) payout = amount * MAX_WIN_X;
     if (payout > cap) payout = cap;
-    casino::slot_pay(house, payout, ctx);
+    casino::close(house, pool, round, payout, ctx);
     event::emit(PrismSpin { player: ctx.sender(), bet: amount, stops: first, respins, units, payout, capped: payout < full });
 }
 

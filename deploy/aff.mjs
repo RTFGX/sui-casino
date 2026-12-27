@@ -1,4 +1,4 @@
-// Affiliate smoke test on testnet. Usage: node aff.mjs stats <addr> | node aff.mjs play <n>
+// Affiliate smoke test on testnet, in the SUI pool. Usage: node aff.mjs stats <addr> | node aff.mjs play <n>
 // "play": a throwaway player (key in aff-player.key) is referred by the admin and bets dice.
 import { SuiGrpcClient } from '@mysten/sui/grpc';
 import { Transaction, coinWithBalance } from '@mysten/sui/transactions';
@@ -12,11 +12,11 @@ const client = new SuiGrpcClient({ network: 'testnet', baseUrl: 'https://fullnod
 const P = ids.latest;
 async function stats(addr) {
   const tx = new Transaction(); tx.setSender(addr);
-  tx.moveCall({ target: `${P}::casino::affiliate_stats`, arguments: [tx.object(ids.house), tx.pure.address(addr)] });
-  tx.moveCall({ target: `${P}::casino::affiliate_share`, arguments: [tx.object(ids.house)] });
+  const pool = ids.pools.sui;
+  for (const mode of [0, 1]) tx.moveCall({ target: `${P}::lp::affiliate_stats`, typeArguments: [pool.type], arguments: [tx.object(pool.id), tx.pure.address(addr), tx.pure.u8(mode)] });
   const r = await client.simulateTransaction({ transaction: tx, include: { commandResults: true } });
-  const v = r.commandResults[0].returnValues.map((x) => bcs.u64().parse(x.bcs));
-  return { players: v[0], bets: v[1], wagered: v[2], wonByPlayers: v[3], claimable: v[4], claimed: v[5], shareBps: bcs.u64().parse(r.commandResults[1].returnValues[0].bcs) };
+  const row = (c) => { const v = c.returnValues.map((x) => bcs.u64().parse(x.bcs)); return { bets: v[1], wagered: v[2], wonByPlayers: v[3], claimable: v[4], claimed: v[5] }; };
+  return { revshare: row(r.commandResults[0]), turnover: row(r.commandResults[1]) };
 }
 async function run(signer, tx) {
   const r = await client.signAndExecuteTransaction({ transaction: tx, signer, include: { effects: true, events: true } });
@@ -33,12 +33,12 @@ if (cmd === 'play') {
   const pa = pk.toSuiAddress();
   console.log('player', pa);
   const fund = new Transaction();
-  fund.transferObjects([coinWithBalance({ balance: 400_000_000 })], pa);
+  fund.transferObjects([coinWithBalance({ balance: 100_000_000 })], pa);
   let t = await run(admin, fund); console.log('funded', t.status.success, t.digest);
   for (let i = 0; i < Number(arg || 4); i++) {
     const tx = new Transaction();
     if (i === 0) tx.moveCall({ target: `${P}::casino::bind_referrer`, arguments: [tx.object(ids.house), tx.pure.address(admin.toSuiAddress())] });
-    tx.moveCall({ target: `${P}::casino::dice`, arguments: [tx.object(ids.house), tx.object.random(), coinWithBalance({ balance: 50_000_000 }), tx.pure.u8(50)] });
+    tx.moveCall({ target: `${P}::casino::dice`, typeArguments: [ids.pools.sui.type], arguments: [tx.object(ids.house), tx.object(ids.pools.sui.id), tx.object.random(), coinWithBalance({ balance: 5_000_000 }), tx.pure.u8(50)] });
     t = await run(pk, tx);
     console.log('bet', i, t.status.success, t.status.error?.message || '', t.digest);
   }
@@ -46,7 +46,7 @@ if (cmd === 'play') {
 }
 if (cmd === 'claim') {
   const tx = new Transaction();
-  tx.moveCall({ target: `${P}::casino::claim_commission`, arguments: [tx.object(ids.house)] });
+  tx.moveCall({ target: `${P}::lp::claim_commission`, typeArguments: [ids.pools.sui.type], arguments: [tx.object(ids.house), tx.object(ids.pools.sui.id)] });
   const t = await run(admin, tx); console.log('claim', t.status.success, t.status.error?.message || '', t.digest);
   console.log(await stats(admin.toSuiAddress()));
 }

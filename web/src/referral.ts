@@ -1,9 +1,10 @@
 // Affiliate program: the referral link (?ref=<address>) and reads of the
-// on-chain ledger (casino::affiliate, stored on the House object).
+// on-chain ledgers (casino::affiliate): bindings, terms and the bets before v11
+// are on the House object, later bets on the pool of their coin.
 import { Transaction } from '@mysten/sui/transactions';
 import { bcs } from '@mysten/sui/bcs';
 import type { SuiGrpcClient } from '@mysten/sui/grpc';
-import { HOUSE, LATEST } from './config';
+import { COINS, HOUSE, LATEST, type Coin } from './config';
 
 const KEY = 'suicasino:ref';
 const ADDR = /^0x[0-9a-fA-F]{64}$/;
@@ -22,7 +23,7 @@ export function addBind(tx: Transaction, referrer: string) {
 }
 
 /** Read-only call: runs the functions in a simulation and returns raw results. */
-async function view(client: SuiGrpcClient, sender: string, build: (tx: Transaction) => void) {
+export async function view(client: SuiGrpcClient, sender: string, build: (tx: Transaction) => void) {
   const tx = new Transaction();
   tx.setSender(sender);
   build(tx);
@@ -48,26 +49,42 @@ export type AffMode = 0 | 1;
 export type ModeStats = { players: number; bets: number; wagered: number; wonByPlayers: number; claimable: number; claimed: number };
 /** Shares as fractions (0.5 = 50%): of the house edge, of net losses, and the RevShare limit in house edges. */
 export type AffTerms = { turnover: number; rev: number; revLimit: number };
-export type AffStats = { mode: AffMode; terms: AffTerms; rev: ModeStats; turnover: ModeStats };
+/** Commission in one coin. `ready` can be paid right now: commission comes from the protocol's money, not from depositors. */
+export type CoinStats = { coin: Coin; rev: ModeStats; turnover: ModeStats; ready: number; old: number; pool: number };
+export type AffStats = { mode: AffMode; terms: AffTerms; players: number; coins: CoinStats[] };
 
 export async function readAffStats(client: SuiGrpcClient, addr: string): Promise<AffStats> {
-  const [rev, turnover, terms, [mode]] = await view(client, addr, (tx) => {
+  const list = [COINS.sui, COINS.usdc];
+  const [oldRev, oldTurnover, terms, [mode], ...pools] = await view(client, addr, (tx) => {
     const house = tx.object(HOUSE), who = tx.pure.address(addr);
-    tx.moveCall({ target: `${LATEST}::casino::affiliate_stats_by_mode`, arguments: [house, who, tx.pure.u8(0)] });
-    tx.moveCall({ target: `${LATEST}::casino::affiliate_stats_by_mode`, arguments: [house, who, tx.pure.u8(1)] });
+    for (const m of [0, 1]) tx.moveCall({ target: `${LATEST}::casino::affiliate_stats_by_mode`, arguments: [house, who, tx.pure.u8(m)] });
     tx.moveCall({ target: `${LATEST}::casino::affiliate_terms`, arguments: [house] });
     tx.moveCall({ target: `${LATEST}::casino::affiliate_mode`, arguments: [house, who] });
+    for (const c of list) {
+      const pool = tx.object(c.pool), typeArguments = [c.type];
+      for (const m of [0, 1]) tx.moveCall({ target: `${LATEST}::lp::affiliate_stats`, typeArguments, arguments: [pool, who, tx.pure.u8(m)] });
+      tx.moveCall({ target: `${LATEST}::pool::protocol_value`, typeArguments, arguments: [pool] });
+    }
   });
   const nums = (r: Uint8Array[]) => r.map((b) => Number(bcs.u64().parse(b)));
   const stats = (r: Uint8Array[]): ModeStats => {
     const [players, bets, wagered, wonByPlayers, claimable, claimed] = nums(r);
     return { players, bets, wagered, wonByPlayers, claimable, claimed };
   };
+  const add = (a: ModeStats, b: ModeStats) => Object.fromEntries((Object.keys(a) as (keyof ModeStats)[]).map((k) => [k, a[k] + b[k]])) as ModeStats;
+  const house = [stats(oldRev), stats(oldTurnover)];
+  const coins = list.map((coin, i): CoinStats => {
+    const [rev, turnover] = [stats(pools[i * 3]), stats(pools[i * 3 + 1])];
+    const [protocol] = nums(pools[i * 3 + 2]);
+    const old = coin.id === 'sui' ? house[0].claimable + house[1].claimable : 0;
+    const pool = Math.min(rev.claimable + turnover.claimable, protocol);
+    return { coin, old, pool, ready: old + pool, ...(coin.id === 'sui' ? { rev: add(rev, house[0]), turnover: add(turnover, house[1]) } : { rev, turnover }) };
+  });
   const [t, r, l] = nums(terms);
   return {
     mode: bcs.u8().parse(mode) as AffMode,
     terms: { turnover: t / 10000, rev: r / 10000, revLimit: l / 10000 },
-    rev: stats(rev), turnover: stats(turnover),
+    players: house[0].players + house[1].players, coins,
   };
 }
 
@@ -77,8 +94,11 @@ export function modeTx(mode: AffMode) {
   return tx;
 }
 
-export function claimTx() {
+export function claimTx(coins: CoinStats[]) {
   const tx = new Transaction();
-  tx.moveCall({ target: `${LATEST}::casino::claim_commission`, arguments: [tx.object(HOUSE)] });
+  for (const c of coins) {
+    if (c.old) tx.moveCall({ target: `${LATEST}::casino::claim_commission`, arguments: [tx.object(HOUSE)] });
+    if (c.pool) tx.moveCall({ target: `${LATEST}::lp::claim_commission`, typeArguments: [c.coin.type], arguments: [tx.object(HOUSE), tx.object(c.coin.pool)] });
+  }
   return tx;
 }

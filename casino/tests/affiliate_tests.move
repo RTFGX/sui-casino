@@ -4,8 +4,11 @@ module casino::affiliate_tests;
 use casino::casino::{Self, House, AdminCap};
 use casino::prism;
 use casino::affiliate;
+use casino::lp;
+use casino::pool::Pool;
+use casino::pool_tests;
 use sui::coin::{Self, Coin};
-use sui::random::{Self, Random};
+use sui::random::Random;
 use sui::sui::SUI;
 use sui::test_scenario as ts;
 
@@ -14,17 +17,7 @@ const PLAYER: address = @0xB;
 const AFF: address = @0xC;
 const OTHER: address = @0xD;
 
-fun setup(): ts::Scenario {
-    let mut s = ts::begin(@0x0);
-    random::create_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    casino::init_for_testing(s.ctx());
-    s.next_tx(ADMIN);
-    let mut h = s.take_shared<House>();
-    casino::fund(&mut h, coin::mint_for_testing<SUI>(2_000_000_000_000, s.ctx()), s.ctx());
-    ts::return_shared(h);
-    s
-}
+fun setup(): ts::Scenario { pool_tests::setup(4_000_000_000_000) }
 
 #[test]
 fun turnover_share_books_every_game_and_pays() {
@@ -39,22 +32,24 @@ fun turnover_share_books_every_game_and_pays() {
     // an unreferred player does not count
     s.next_tx(OTHER);
     {
-        let mut h = s.take_shared<House>();
+        let h = s.take_shared<House>();
+        let mut p = s.take_shared<Pool<SUI>>();
         let r = s.take_shared<Random>();
-        casino::dice(&mut h, &r, coin::mint_for_testing<SUI>(100_000_000, s.ctx()), 50, s.ctx());
-        ts::return_shared(h); ts::return_shared(r);
+        casino::dice(&h, &mut p, &r, coin::mint_for_testing<SUI>(100_000_000, s.ctx()), 50, s.ctx());
+        ts::return_shared(h); ts::return_shared(p); ts::return_shared(r);
     };
     let mut i = 0u64;
     while (i < 60) {
         s.next_tx(PLAYER);
-        let mut h = s.take_shared<House>();
+        let h = s.take_shared<House>();
+        let mut p = s.take_shared<Pool<SUI>>();
         let r = s.take_shared<Random>();
         let b = coin::mint_for_testing<SUI>(100_000_000, s.ctx());
-        if (i % 4 == 0) casino::coin_flip(&mut h, &r, b, 1, s.ctx())
-        else if (i % 4 == 1) casino::dice(&mut h, &r, b, 30, s.ctx())
-        else if (i % 4 == 2) casino::crash(&mut h, &r, b, 300, s.ctx())
-        else prism::spin(&mut h, &r, b, s.ctx());
-        ts::return_shared(h); ts::return_shared(r);
+        if (i % 4 == 0) casino::coin_flip(&h, &mut p, &r, b, 1, s.ctx())
+        else if (i % 4 == 1) casino::dice(&h, &mut p, &r, b, 30, s.ctx())
+        else if (i % 4 == 2) casino::crash(&h, &mut p, &r, b, 300, s.ctx())
+        else prism::spin(&h, &mut p, &r, b, s.ctx());
+        ts::return_shared(h); ts::return_shared(p); ts::return_shared(r);
         i = i + 1;
     };
     // count what the player actually received
@@ -69,23 +64,28 @@ fun turnover_share_books_every_game_and_pays() {
         k = k + 1;
     };
     s.next_tx(AFF);
-    let mut h = s.take_shared<House>();
-    let (players, bets, wagered, won_by, claimable, claimed) = casino::affiliate_stats(&h, AFF);
+    let h = s.take_shared<House>();
+    let mut p = s.take_shared<Pool<SUI>>();
+    let (players, _, _, _, _, _) = casino::affiliate_stats(&h, AFF);
+    let (_, bets, wagered, won_by, claimable, claimed) = lp::affiliate_stats(&p, AFF, TURNOVER);
     assert!(players == 1 && bets == 60 && wagered == 6_000_000_000 && claimed == 0);
     assert!(won_by == won);
     // half of the edge, 45 table bets at 2% and 15 Prism spins at 4%
     let expected = (4_500_000_000 * 200 + 1_500_000_000 * 400) / 10000 / 2;
     assert!(claimable == expected);
-    if (claimable > 0) {
-        casino::claim_commission(&mut h, s.ctx());
-        let (_, _, _, _, c2, cl2) = casino::affiliate_stats(&h, AFF);
-        assert!(c2 == 0 && cl2 == claimable);
-        ts::return_shared(h);
-        s.next_tx(AFF);
-        let c = s.take_from_sender<Coin<SUI>>();
-        assert!(c.value() == claimable);
-        s.return_to_sender(c);
-    } else ts::return_shared(h);
+    assert!(p.affiliates_owed() == claimable);
+    // paid by the protocol, not by the depositors
+    let bank = p.bank_value();
+    lp::top_up_protocol(&mut p, coin::mint_for_testing<SUI>(claimable, s.ctx()));
+    lp::claim_commission(&h, &mut p, s.ctx());
+    assert!(p.bank_value() == bank && p.affiliates_owed() == 0 && p.protocol_value() == 0);
+    let (_, _, _, _, c2, cl2) = lp::affiliate_stats(&p, AFF, TURNOVER);
+    assert!(c2 == 0 && cl2 == claimable);
+    ts::return_shared(h); ts::return_shared(p);
+    s.next_tx(AFF);
+    let c = s.take_from_sender<Coin<SUI>>();
+    assert!(c.value() == claimable);
+    s.return_to_sender(c);
     s.end();
 }
 
@@ -112,8 +112,9 @@ fun bound_once() {
 fun nothing_to_claim() {
     let mut s = setup();
     s.next_tx(AFF);
-    let mut h = s.take_shared<House>();
-    casino::claim_commission(&mut h, s.ctx());
+    let h = s.take_shared<House>();
+    let mut p = s.take_shared<Pool<SUI>>();
+    lp::claim_commission(&h, &mut p, s.ctx());
     abort 0
 }
 
@@ -137,20 +138,21 @@ fun bind(s: &mut ts::Scenario, player: address, referrer: address) {
 /// Returns true if the player lost.
 fun flip(s: &mut ts::Scenario, player: address, stake: u64): bool {
     s.next_tx(player);
-    let mut h = s.take_shared<House>();
+    let h = s.take_shared<House>();
+    let mut p = s.take_shared<Pool<SUI>>();
     let r = s.take_shared<Random>();
-    let before = casino::bank_value(&h);
-    casino::coin_flip(&mut h, &r, coin::mint_for_testing<SUI>(stake, s.ctx()), 0, s.ctx());
-    let lost = casino::bank_value(&h) > before;
-    ts::return_shared(h); ts::return_shared(r);
+    let before = p.bank_value();
+    casino::coin_flip(&h, &mut p, &r, coin::mint_for_testing<SUI>(stake, s.ctx()), 0, s.ctx());
+    let lost = p.bank_value() > before;
+    ts::return_shared(h); ts::return_shared(p); ts::return_shared(r);
     lost
 }
 
 fun claimable(s: &mut ts::Scenario, referrer: address, mode: u8): u64 {
     s.next_tx(referrer);
-    let h = s.take_shared<House>();
-    let (_, _, _, _, c, _) = casino::affiliate_stats_by_mode(&h, referrer, mode);
-    ts::return_shared(h);
+    let p = s.take_shared<Pool<SUI>>();
+    let (_, _, _, _, c, _) = lp::affiliate_stats(&p, referrer, mode);
+    ts::return_shared(p);
     c
 }
 
@@ -197,13 +199,14 @@ fun mode_switch_is_not_retroactive() {
     let h = s.take_shared<House>();
     assert!(casino::player_affiliate_mode(&h, PLAYER) == REVSHARE);
     assert!(casino::player_affiliate_mode(&h, OTHER) == TURNOVER);
-    let (p0, b0, w0, _, _, _) = casino::affiliate_stats_by_mode(&h, AFF, REVSHARE);
-    assert!(p0 == 1 && b0 == 10 && w0 == 1_000_000_000);
-    let (p1, b1, w1, _, c1, _) = casino::affiliate_stats_by_mode(&h, AFF, TURNOVER);
-    assert!(p1 == 1 && b1 == 10 && w1 == 2_000_000_000 && c1 == 20_000_000);
-    let (p, b, _, _, _, _) = casino::affiliate_stats(&h, AFF);
-    assert!(p == 2 && b == 20);
-    ts::return_shared(h);
+    let p = s.take_shared<Pool<SUI>>();
+    let (_, b0, w0, _, _, _) = lp::affiliate_stats(&p, AFF, REVSHARE);
+    assert!(b0 == 10 && w0 == 1_000_000_000);
+    let (_, b1, w1, _, c1, _) = lp::affiliate_stats(&p, AFF, TURNOVER);
+    assert!(b1 == 10 && w1 == 2_000_000_000 && c1 == 20_000_000);
+    let (players, _, _, _, _, _) = casino::affiliate_stats(&h, AFF);
+    assert!(players == 2);
+    ts::return_shared(h); ts::return_shared(p);
     s.end();
 }
 
@@ -249,6 +252,7 @@ fun old_ledgers_are_migrated() {
     let mut s = setup();
     s.next_tx(AFF);
     let mut h = s.take_shared<House>();
+    casino::fund(&mut h, coin::mint_for_testing<SUI>(1_000_000_000, s.ctx()), s.ctx());
     casino::legacy_affiliate_for_testing(&mut h, PLAYER, AFF, 1_000_000_000, 4_000_000);
     assert!(casino::player_affiliate_mode(&h, PLAYER) == REVSHARE);
     // limit 1% of 2 SUI turnover = 0.02, 0.004 already paid
@@ -261,9 +265,9 @@ fun old_ledgers_are_migrated() {
     ts::return_shared(h);
     flip(&mut s, PLAYER, 100_000_000);
     s.next_tx(AFF);
-    let h = s.take_shared<House>();
-    let (_, bets, _, _, _, _) = casino::affiliate_stats_by_mode(&h, AFF, REVSHARE);
-    assert!(bets == 3);
-    ts::return_shared(h);
+    let p = s.take_shared<Pool<SUI>>();
+    let (_, bets, _, _, _, _) = lp::affiliate_stats(&p, AFF, REVSHARE);
+    assert!(bets == 1);
+    ts::return_shared(p);
     s.end();
 }

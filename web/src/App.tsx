@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCurrentAccount, useCurrentClient, useDAppKit } from '@mysten/dapp-kit-react';
 import { ConnectButton } from '@mysten/dapp-kit-react/ui';
 import { Transaction, coinWithBalance } from '@mysten/sui/transactions';
 import { bcs } from '@mysten/sui/bcs';
-import { EXPLORER, HOUSE, LATEST, MIN_BET, MIST, PACKAGE } from './config';
+import { COINS, EXPLORER, HOUSE, LATEST, MIST, USDC_FAUCET, type Coin } from './config';
 import { requestTestSui } from './faucet';
 import { BetBcs, loadFeed, type FeedItem } from './feed';
 import { CoinStage } from './games/Coin';
@@ -18,9 +18,11 @@ import { PRISM_IMG } from './slots/prismArt';
 import { OracleSlot } from './slots/OracleSlot';
 import { ORACLE_IMG } from './slots/oracleArt';
 import { SYM_IMG as ATLAS_IMG } from './slots/atlasArt';
-import { lowFundsText, slotGasMist, type SlotCtx } from './slots/slotKit';
+import { fundsHint, slotGasMist, type SlotCtx } from './slots/slotKit';
 import './slots/slots.css';
 import { Partners } from './Partners';
+import { Bank } from './Bank';
+import { readPool, type PoolState } from './pool';
 import { addBind, readReferrer, readPaused, storedRef } from './referral';
 
 type Game = 'coin' | 'dice' | 'crash' | 'atlas' | 'prism' | 'oracle';
@@ -33,19 +35,22 @@ const GAMES: { id: Game; name: string; tag: string }[] = [
   { id: 'prism', name: 'Призма', tag: 'слот · повторы' },
   { id: 'oracle', name: 'Небесный оракул', tag: 'слот · множители' },
 ];
-type View = 'lobby' | 'game' | 'partners';
+type View = 'lobby' | 'game' | 'partners' | 'bank';
+type Page = Game | 'partners' | 'bank' | '';
 const ALL: Game[] = ['coin', 'dice', 'crash', 'atlas', 'prism', 'oracle'];
-const viewOf = (h: string): View => { const k = h.slice(1); return k === 'partners' ? 'partners' : (ALL as string[]).includes(k) ? 'game' : 'lobby'; };
+const viewOf = (h: string): View => { const k = h.slice(1); return k === 'partners' || k === 'bank' ? k : (ALL as string[]).includes(k) ? 'game' : 'lobby'; };
 const FEED_NAME: Record<number, string> = { 0: 'Монетка', 1: 'Кости', 2: 'Краш', 10: 'Звёздный атлас', 11: 'Призма', 12: 'Небесный оракул' };
 
 const HouseBcs = bcs.struct('House', {
   id: bcs.Address, bank: bcs.u64(), max_bet: bcs.u64(), paused: bcs.bool(), bets: bcs.u64(), wagered: bcs.u64(), paid_out: bcs.u64(),
 });
 
-type HouseState = { bank: number; maxBet: number; paused: boolean; bets: number; wagered: number; paid: number };
-type Bet = { game: number; bet: number; choice: number; result: number; won: boolean; payout: number; digest: string };
+/** `pools` by coin; `bets` counts all bets, also those before the pools. */
+type HouseState = { paused: boolean; bets: number; pools: Record<Coin['id'], PoolState> };
+type Bet = { game: number; bet: number; choice: number; result: number; won: boolean; payout: number; digest: string; coin: Coin };
 
-const sui = (mist: number) => mist / MIST;
+const COIN_KEY = 'suicasino:coin';
+const loadCoin = () => COINS[localStorage.getItem(COIN_KEY) as Coin['id']] ?? COINS.sui;
 const fmt = (v: number, d = 3) => v.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const resultText = (b: { game: number; result: number }) =>
@@ -88,7 +93,7 @@ function GameArt({ id }: { id: Game }) {
 }
 
 /** Gas budget of a classic bet; the wallet must hold it on top of the bet. */
-const GAS = 10_000_000;
+const GAS = 20_000_000;
 
 export default function App() {
   const account = useCurrentAccount();
@@ -96,16 +101,20 @@ export default function App() {
   const dAppKit = useDAppKit();
 
   const [house, setHouse] = useState<HouseState | null>(null);
+  const [coin, setCoinState] = useState<Coin>(loadCoin);
+  const coinRef = useRef(coin.id);
   const [balance, setBalance] = useState<number | null>(null);
+  /** SUI balance: gas is paid in SUI whatever the coin of the bet is. */
+  const [gasBalance, setGasBalance] = useState<number | null>(null);
   // Cost of the round being shown: taken off the displayed balance at once, the payout is added when the round ends.
-  const [stake, setStake] = useState<{ address: string; mist: number } | null>(null);
+  const [stake, setStake] = useState<{ address: string; units: number } | null>(null);
   const [game, setGame] = useState<Game>(() => {
     const h = location.hash.slice(1);
     return (ALL as string[]).includes(h) ? (h as Game) : 'atlas';
   });
   const [view, setView] = useState<View>(() => viewOf(location.hash));
   const [referrer, setReferrer] = useState<string | null | undefined>(undefined);
-  const [amount, setAmount] = useState('0.1');
+  const [amount, setAmount] = useState(() => String(coin.start));
   const [side, setSide] = useState(0);
   const [target, setTarget] = useState(49);
   const [crashX, setCrashX] = useState('2.00');
@@ -129,17 +138,22 @@ export default function App() {
 
   const loadHouse = useCallback(async () => {
     if (round.current) return;
-    const [{ object }, paused] = await Promise.all([client.core.getObject({ objectId: HOUSE, include: { content: true } }), readPaused(client)]);
+    const [{ object }, paused, sui, usdc] = await Promise.all([
+      client.core.getObject({ objectId: HOUSE, include: { content: true } }), readPaused(client), readPool(client, COINS.sui), readPool(client, COINS.usdc),
+    ]);
+    if (round.current) return;
     const h = HouseBcs.parse(object.content!);
-    setHouse({ bank: Number(h.bank), maxBet: Number(h.max_bet), paused, bets: Number(h.bets), wagered: Number(h.wagered), paid: Number(h.paid_out) });
+    setHouse({ paused, bets: Number(h.bets) + sui.bets + usdc.bets, pools: { sui, usdc } });
   }, [client]);
   const loadBalance = useCallback(async () => {
     if (!account) return setBalance(null);
     if (round.current?.address === account.address) return;
-    const { balance } = await client.core.getBalance({ owner: account.address });
-    setBalance(Number(balance.balance));
+    const [bet, gas] = await Promise.all([coin.type, COINS.sui.type].map((coinType) => client.core.getBalance({ owner: account.address, coinType })));
+    if (coinRef.current !== coin.id) return;
+    setBalance(Number(bet.balance.balance));
+    setGasBalance(Number(gas.balance.balance));
     if (!round.current) setStake(null); // together with the new balance, so the display never jumps back up
-  }, [client, account]);
+  }, [client, account, coin]);
   const refreshFeed = useCallback(() => { if (!round.current) loadFeed(client).then(setFeed).catch(() => {}); }, [client]);
 
   /** The round has been shown (or failed): refresh everything that was frozen. */
@@ -178,7 +192,14 @@ export default function App() {
     return false;
   };
 
-  const go = (to: Game | 'partners' | '') => {
+  const setCoin = (c: Coin) => {
+    if (phase !== 'idle' || round.current || c.id === coin.id) return;
+    try { localStorage.setItem(COIN_KEY, c.id); } catch { /* private mode */ }
+    coinRef.current = c.id;
+    setCoinState(c); setBalance(null); setStake(null); setAmount(String(c.start)); setLast(null); setError('');
+  };
+
+  const go = (to: Page) => {
     if (phase !== 'idle') return;
     sfx.click(); setLast(null); setError('');
     location.hash = to;
@@ -208,20 +229,19 @@ export default function App() {
   const crashTarget = Math.round(parseFloat(crashX.replace(',', '.')) * 100) || 0;
   const multiplier = game === 'coin' ? 1.96 : game === 'dice' ? 98 / target : crashTarget / 100;
   const chance = game === 'coin' ? 50 : game === 'dice' ? target : crashTarget ? 98 / (crashTarget / 100) : 0;
-  const maxBet = useMemo(() => {
-    if (!house || multiplier <= 1) return 0;
-    return Math.min(house.maxBet, Math.floor(house.bank / 20 / (multiplier - 1)));
-  }, [house, multiplier]);
+  const pool = house?.pools[coin.id];
+  const stopped = !!house?.paused || !!pool?.halted;
+  const maxBet = pool?.maxBet ?? 0;
   const amountNum = parseFloat(amount.replace(',', '.')) || 0;
   const crashOk = game !== 'crash' || (crashTarget >= 101 && crashTarget <= 10000);
-  const valid = amountNum >= MIN_BET && amountNum * MIST <= maxBet && crashOk;
-  const funded = balance === null || balance >= amountNum * MIST + GAS;
+  const betUnits = Math.round(amountNum * coin.scale);
+  const valid = amountNum >= coin.min && betUnits <= maxBet && crashOk;
+  const lowFunds = fundsHint(coin, balance, gasBalance, betUnits, GAS);
 
-  const setAmt = (v: number) => { sfx.click(); setAmount(String(Math.max(MIN_BET, Math.floor(v * 1000) / 1000))); };
+  const setAmt = (v: number) => { sfx.click(); setAmount(String(Math.max(coin.min, Math.floor(v * 1e4 + 1e-6) / 1e4))); };
 
   async function play() {
-    if (!account || !valid || !funded) return;
-    const betMist = Math.round(amountNum * MIST);
+    if (!account || !valid || lowFunds) return;
     round.current = { address: account.address };
     setError(''); setBusy(true); setLast(null); setPhase('wait'); sfx.bet();
     try {
@@ -229,27 +249,28 @@ export default function App() {
       // Fixed: an automatic estimate made on a losing simulation barely covers a win.
       tx.setGasBudget(GAS);
       const bound = withRef(tx);
-      const coin = coinWithBalance({ balance: BigInt(betMist) });
-      const args = [tx.object(HOUSE), tx.object.random(), coin];
-      if (game === 'coin') tx.moveCall({ target: `${LATEST}::casino::coin_flip`, arguments: [...args, tx.pure.u8(side)] });
-      if (game === 'dice') tx.moveCall({ target: `${LATEST}::casino::dice`, arguments: [...args, tx.pure.u8(target)] });
-      if (game === 'crash') tx.moveCall({ target: `${LATEST}::casino::crash`, arguments: [...args, tx.pure.u64(crashTarget)] });
+      const bet = coinWithBalance({ type: coin.type, balance: BigInt(betUnits) });
+      const typeArguments = [coin.type];
+      const args = [tx.object(HOUSE), tx.object(coin.pool), tx.object.random(), bet];
+      if (game === 'coin') tx.moveCall({ target: `${LATEST}::casino::coin_flip`, typeArguments, arguments: [...args, tx.pure.u8(side)] });
+      if (game === 'dice') tx.moveCall({ target: `${LATEST}::casino::dice`, typeArguments, arguments: [...args, tx.pure.u8(target)] });
+      if (game === 'crash') tx.moveCall({ target: `${LATEST}::casino::crash`, typeArguments, arguments: [...args, tx.pure.u64(crashTarget)] });
       const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
       if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
       const digest = res.Transaction.digest;
-      setStake({ address: account.address, mist: betMist });
+      setStake({ address: account.address, units: betUnits });
       const full = await client.core.waitForTransaction({ digest, include: { events: true } });
       const ev = (full.Transaction?.events || []).find((e) => e.eventType.endsWith('::casino::BetSettled'));
       if (!ev) throw new Error('Нет результата в транзакции');
       const p = BetBcs.parse(ev.bcs);
-      setPending({ game: p.game, bet: Number(p.bet), choice: Number(p.choice), result: Number(p.result), won: p.won, payout: Number(p.payout), digest });
+      setPending({ game: p.game, bet: Number(p.bet), choice: Number(p.choice), result: Number(p.result), won: p.won, payout: Number(p.payout), digest, coin });
       setPhase('reveal');
       if (bound) loadReferrer().catch(() => {});
     } catch (e) {
       setPhase('idle');
       endRound();
       const msg = e instanceof Error ? e.message : String(e);
-      setError(/reject|cancel/i.test(msg) ? 'Подпись отменена.' : /insufficient|balance/i.test(msg) ? 'Недостаточно SUI. Нажмите «Получить SUI» вверху.' : msg);
+      setError(/reject|cancel/i.test(msg) ? 'Подпись отменена.' : /insufficient|balance/i.test(msg) ? 'Недостаточно монет на ставку и комиссию. Нажмите «Получить» вверху.' : msg);
     } finally {
       setBusy(false);
     }
@@ -260,38 +281,51 @@ export default function App() {
     sfx.click();
     setFaucet({ state: 'work', pct: 0 });
     try {
+      if (coin.id === 'usdc') {
+        const tx = new Transaction();
+        tx.transferObjects([tx.moveCall({ target: `${coin.type.split('::')[0]}::tusdc::claim`, arguments: [tx.object(USDC_FAUCET)] })], account.address);
+        const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
+        if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
+        await client.core.waitForTransaction({ digest: res.Transaction.digest });
+        setFaucet({ state: 'ok', msg: '+100 tUSDC' });
+        sfx.win(); loadBalance().catch(() => {});
+        setTimeout(() => setFaucet({ state: 'idle' }), 4000);
+        return;
+      }
       const r = await requestTestSui(account.address, (d, exp) => setFaucet({ state: 'work', pct: Math.min(99, Math.round((100 * d) / exp)) }));
       setFaucet({ state: 'ok', msg: `+${r.amount / MIST} SUI` });
       sfx.win();
       setTimeout(() => loadBalance().catch(() => {}), 1500);
       setTimeout(() => setFaucet({ state: 'idle' }), 4000);
     } catch (e) {
-      setFaucet({ state: 'err', msg: e instanceof Error ? e.message : String(e) });
+      const m = e instanceof Error ? e.message : String(e);
+      setFaucet({ state: 'err', msg: coin.id === 'usdc' && /insufficient|balance|gas/i.test(m) ? 'сначала получите немного SUI на комиссию сети' : m });
     }
   }
 
   const slotCtx: SlotCtx = {
     connected: !!account,
     connect: <ConnectButton />,
-    balanceMist: balance,
-    bankMist: house?.bank ?? null,
-    houseMaxBetMist: house?.maxBet ?? null,
-    paused: !!house?.paused,
+    unit: coin,
+    balance,
+    gasBalance,
+    maxBet: pool ? pool.maxBet / coin.scale : null,
+    paused: stopped,
     explorer: EXPLORER,
     demo: (new URLSearchParams(location.search).get('demo') ?? null) === null ? '' : new URLSearchParams(location.search).get('demo') === 'fs' ? 'fs' : 'on',
-    async run(fn, betMist, event, extraU64) {
+    async run(fn, cost, event, extraU64) {
       const cur: { address: string; digest?: string } = { address: account?.address ?? '' };
       round.current = cur;
       try {
         const tx = new Transaction();
         tx.setGasBudget(slotGasMist(fn));
         const bound = withRef(tx);
-        tx.moveCall({ target: `${LATEST}::${fn}`, arguments: [tx.object(HOUSE), tx.object.random(), coinWithBalance({ balance: betMist }), ...(extraU64 !== undefined ? [tx.pure.u64(extraU64)] : [])] });
+        tx.moveCall({ target: `${LATEST}::${fn}`, typeArguments: [coin.type], arguments: [tx.object(HOUSE), tx.object(coin.pool), tx.object.random(), coinWithBalance({ type: coin.type, balance: cost }), ...(extraU64 !== undefined ? [tx.pure.u64(extraU64)] : [])] });
         const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
         if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
         const digest = res.Transaction.digest;
         cur.digest = digest;
-        if (round.current === cur) setStake({ address: cur.address, mist: Number(betMist) });
+        if (round.current === cur) setStake({ address: cur.address, units: Number(cost) });
         const full = await client.core.waitForTransaction({ digest, include: { events: true } });
         const ev = (full.Transaction?.events || []).find((e) => e.eventType.endsWith(`::${event}`));
         if (!ev) throw new Error('Нет результата в транзакции');
@@ -306,11 +340,11 @@ export default function App() {
     after: (digest) => { if (round.current?.digest === digest) endRound(); },
   };
   const isSlot = SLOTS.includes(game);
-  const shownBalance = balance === null ? null : balance - (stake && stake.address === account?.address ? stake.mist : 0);
+  const shownBalance = balance === null ? null : balance - (stake && stake.address === account?.address ? stake.units : 0);
 
   const recentRolls = history.filter((b) => b.game === 1).map((b) => ({ v: b.result, won: b.won }));
   const feedRows = (feedTab === 'mine' ? feed.filter((f) => f.player === account?.address) : feed).slice(0, 15);
-  const canPlay = !!account && valid && funded && !busy && phase === 'idle' && !house?.paused;
+  const canPlay = !!account && valid && !lowFunds && !busy && phase === 'idle' && !stopped;
   const idle = phase === 'idle';
 
   const meta = GAMES.find((g) => g.id === game)!;
@@ -321,7 +355,7 @@ export default function App() {
       <span className="tile-play">Играть</span>
     </button>
   );
-  const navItem = (to: Game | 'partners' | '', label: string, icon: React.ReactNode, on: boolean) => (
+  const navItem = (to: Page, label: string, icon: React.ReactNode, on: boolean) => (
     <a key={label} href={`#${to}`} className={`nav-item ${on ? 'on' : ''}`} onClick={(e) => { e.preventDefault(); go(to); }}>
       <span className="ni-ico">{icon}</span><span className="ni-txt">{label}</span>
     </a>
@@ -330,6 +364,7 @@ export default function App() {
   const I_HOME = 'M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z';
   const I_SLOT = 'M4 5h16v14H4zM9 5v14M15 5v14';
   const I_DICE = 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 9h.01M15 15h.01M12 12h.01';
+  const I_BANK = 'M3 9l9-5 9 5v2H3zM5 11v7M10 11v7M14 11v7M19 11v7M3 20h18';
   const I_PART = 'M16 11a4 4 0 10-8 0M4 20c0-3 3.6-5 8-5s8 2 8 5M18 4l2 2-2 2M20 6h-5';
 
   return (
@@ -343,10 +378,10 @@ export default function App() {
         <div className="top-right">
           {account && (
             <div className="wallet-pill">
-              <span className="bal">{shownBalance === null ? '—' : fmt(sui(shownBalance), 3)}</span>
-              <span className="cur">SUI</span>
-              <button className="get" onClick={getSui} disabled={faucet.state === 'work'} title="Бесплатные тестовые SUI">
-                {faucet.state === 'work' ? `${faucet.pct}%` : faucet.state === 'ok' ? faucet.msg : <><span className="long">Получить SUI</span><span className="shortl">+ SUI</span></>}
+              <span className="bal">{shownBalance === null ? '—' : fmt(shownBalance / coin.scale, 3)}</span>
+              <button className="cur" onClick={() => { sfx.click(); setCoin(coin.id === 'sui' ? COINS.usdc : COINS.sui); }} disabled={!idle} title="Сменить монету" aria-label={`Монета ${coin.sym}, сменить`}>{coin.sym}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9l5-5 5 5M7 15l5 5 5-5" /></svg></button>
+              <button className="get" onClick={getSui} disabled={faucet.state === 'work'} title={`Бесплатные тестовые ${coin.sym}`}>
+                {faucet.state === 'work' ? (coin.id === 'usdc' ? '…' : `${faucet.pct}%`) : faucet.state === 'ok' ? faucet.msg : <><span className="long">Получить</span><span className="shortl">+</span></>}
               </button>
             </div>
           )}
@@ -361,8 +396,7 @@ export default function App() {
         </div>
       </header>
       {faucet.state === 'err' && <div className="banner err">Кран: {faucet.msg}. <button onClick={getSui}>Ещё раз</button></div>}
-      {faucet.state === 'work' && <div className="banner">Получаем тестовые SUI: браузер решает задачу крана, обычно 20–60 секунд. Можно играть дальше.</div>}
-      {faucet.state === 'work' && <div className="banner">Получаем тестовые SUI: браузер решает задачу крана, обычно 20–60 секунд. Можно играть дальше.</div>}
+      {faucet.state === 'work' && coin.id === 'sui' && <div className="banner">Получаем тестовые SUI: браузер решает задачу крана, обычно 20–60 секунд. Можно играть дальше.</div>}
 
       <div className="shell">
         <aside className="side" aria-label="Меню">
@@ -373,6 +407,7 @@ export default function App() {
           {GAMES.filter((g) => !SLOTS.includes(g.id)).map((g) => navItem(g.id, g.name, ico(g.id === 'coin' ? 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v10' : g.id === 'dice' ? I_DICE : 'M4 19C10 18 15 13 19 5M15 5h4v4'), view === 'game' && game === g.id))}
           <div className="side-h">Заработать</div>
           {navItem('partners', 'Партнёрам', ico(I_PART), view === 'partners')}
+          {navItem('bank', 'Банк казино', ico(I_BANK), view === 'bank')}
         </aside>
 
         <main className="main">
@@ -411,11 +446,12 @@ export default function App() {
                 <button className="back" onClick={() => go('')} disabled={!idle}>← Лобби</button>
                 <h1>{meta.name}</h1><span className="crumb-tag">{meta.tag}</span>
               </div>
+              {stopped && <div className="banner stop">{house?.paused ? 'Казино на паузе.' : `Ставки в ${coin.sym} остановлены: банк за сутки потерял больше 10%. Их включат после проверки.`}</div>}
         {isSlot ? (
             <section className="table slot-table">
-              {game === 'atlas' && <AtlasSlot ctx={slotCtx} />}
-              {game === 'prism' && <PrismSlot ctx={slotCtx} />}
-              {game === 'oracle' && <OracleSlot ctx={slotCtx} />}
+              {game === 'atlas' && <AtlasSlot key={coin.id} ctx={slotCtx} />}
+              {game === 'prism' && <PrismSlot key={coin.id} ctx={slotCtx} />}
+              {game === 'oracle' && <OracleSlot key={coin.id} ctx={slotCtx} />}
             </section>
           ) : (
           <section className="table">
@@ -426,25 +462,25 @@ export default function App() {
               {winPop && (
                 <div className="win-pop" key={winPop.key}>
                   <span className="wp-mult">{winPop.mult}</span>
-                  <span className="wp-amt">+{fmt(sui(winPop.amount), 4)} SUI</span>
+                  <span className="wp-amt">+{fmt(winPop.amount / coin.scale, 4)} {coin.sym}</span>
                 </div>
               )}
               {last && idle && (
                 <a className={`verify ${last.won ? 'win' : 'lose'}`} href={`${EXPLORER}/tx/${last.digest}`} target="_blank" rel="noreferrer">
-                  {last.won ? `Выигрыш +${fmt(sui(last.payout), 4)} SUI` : `Проигрыш −${fmt(sui(last.bet), 4)} SUI`} · проверить ↗
+                  {last.won ? `Выигрыш +${fmt(last.payout / last.coin.scale, 4)} ${last.coin.sym}` : `Проигрыш −${fmt(last.bet / last.coin.scale, 4)} ${last.coin.sym}`} · проверить ↗
                 </a>
               )}
             </div>
   
             <div className="controls">
               <div className="field">
-                <div className="field-head"><label htmlFor="amt">Ставка</label><span>макс. {fmt(sui(maxBet), 3)} SUI</span></div>
+                <div className="field-head"><label htmlFor="amt">Ставка</label><span>макс. {fmt(maxBet / coin.scale, 4)} {coin.sym}</span></div>
                 <div className="amount">
                   <input id="amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={!idle} />
-                  <span className="suffix">SUI</span>
+                  <span className="suffix">{coin.sym}</span>
                   <button onClick={() => setAmt(amountNum / 2)} disabled={!idle}>½</button>
                   <button onClick={() => setAmt(amountNum * 2)} disabled={!idle}>2×</button>
-                  <button onClick={() => setAmt(sui(Math.min(maxBet, balance === null ? maxBet : balance - GAS)))} disabled={!idle}>Макс</button>
+                  <button onClick={() => setAmt(Math.min(maxBet, balance === null ? maxBet : balance - (coin.id === 'sui' ? GAS : 0)) / coin.scale)} disabled={!idle}>Макс</button>
                 </div>
               </div>
   
@@ -490,8 +526,8 @@ export default function App() {
               ) : (
                 <div className="connect-cta"><p>Подключите кошелёк, чтобы играть</p><ConnectButton /></div>
               )}
-              {account && !valid && idle && <p className="hint">{!crashOk ? 'Множитель от 1.01 до 100.' : `Ставка от ${MIN_BET} до ${fmt(sui(maxBet), 3)} SUI.`}</p>}
-              {account && valid && !funded && idle && !error && <p className="hint">{lowFundsText(amountNum + sui(GAS))}</p>}
+              {account && !valid && idle && <p className="hint">{!crashOk ? 'Множитель от 1.01 до 100.' : `Ставка от ${fmt(coin.min, 4)} до ${fmt(maxBet / coin.scale, 4)} ${coin.sym}.`}</p>}
+              {account && valid && lowFunds && idle && !error && <p className="hint">{lowFunds}</p>}
               {error && <p className="err-text">{error}</p>}
             </div>
           </section>
@@ -501,7 +537,9 @@ export default function App() {
 
           {view === 'partners' && <Partners referrer={referrer} onBalance={() => { loadBalance().catch(() => {}); loadHouse().catch(() => {}); }} />}
 
-          {view !== 'partners' && (
+          {view === 'bank' && <Bank coin={coin} setCoin={setCoin} onBalance={() => { loadBalance().catch(() => {}); loadHouse().catch(() => {}); }} />}
+
+          {(view === 'lobby' || view === 'game') && (
             <>
         <section className="feed">
               <div className="feed-head">
@@ -520,10 +558,10 @@ export default function App() {
                       <tr key={f.id} className={f.player === account?.address ? 'me' : ''}>
                         <td>{FEED_NAME[f.game]}</td>
                         <td>{short(f.player)}</td>
-                        <td>{fmt(sui(f.bet), 3)}</td>
+                        <td>{fmt(f.bet / f.coin.scale, 3)} {f.coin.sym}</td>
                         <td><a href={`${EXPLORER}/tx/${f.digest}`} target="_blank" rel="noreferrer">{resultText(f)}</a></td>
                         <td className={f.won ? 'win' : 'lose'}>{multText(f)}</td>
-                        <td className={f.payout > f.bet ? 'win' : 'lose'}>{f.payout > f.bet ? `+${fmt(sui(f.payout - f.bet), 3)}` : `−${fmt(sui(f.bet - f.payout), 3)}`}</td>
+                        <td className={f.payout > f.bet ? 'win' : 'lose'}>{f.payout > f.bet ? `+${fmt((f.payout - f.bet) / f.coin.scale, 3)}` : `−${fmt((f.bet - f.payout) / f.coin.scale, 3)}`}</td>
                       </tr>
                     ))}
                     {!feedRows.length && <tr><td colSpan={6} className="empty">Пока нет ставок</td></tr>}
@@ -534,22 +572,23 @@ export default function App() {
 
         <section className="info">
               <div className="stats">
-                <div className="stat"><span>Банк казино</span><b>{house ? fmt(sui(house.bank), 2) : '…'} SUI</b></div>
+                {Object.values(COINS).map((c) => (
+                  <button key={c.id} className="stat" onClick={() => { setCoin(c); go('bank'); }} disabled={!idle}><span>Банк {c.sym}</span><b>{house ? fmt(house.pools[c.id].bank / c.scale, 2) : '…'}</b></button>
+                ))}
                 <div className="stat"><span>Ставок сыграно</span><b>{house ? fmt(house.bets, 0) : '…'}</b></div>
-                <div className="stat"><span>Оборот</span><b>{house ? fmt(sui(house.wagered), 1) : '…'} SUI</b></div>
                 <div className="stat"><span>Преимущество казино</span><b>{isSlot ? '3,7%' : '2%'}</b></div>
               </div>
               <details className="about">
                 <summary>Как играть и почему это честно</summary>
                 <ol>
                   <li>Подключите кошелёк: MetaMask (расширение в Chrome, Brave или Firefox, при первом входе он попросит установить дополнение «Sui»), Slush (вход через Google) или «Кошелёк в браузере» без установки.</li>
-                  <li>Нажмите «Получить SUI» вверху: это бесплатные тестовые монеты, не настоящие деньги.</li>
+                  <li>Нажмите «Получить» вверху: это бесплатные тестовые монеты, не настоящие деньги. Ставить можно в SUI или в тестовых долларах tUSDC, монета переключается рядом с балансом.</li>
                   <li>Выберите игру и ставку. Результат приходит из блокчейна за 1–2 секунды.</li>
                 </ol>
                 <p>Каждая ставка — одна транзакция в смарт-контракте на Move в сети Sui testnet. Случайное число выдаёт сам блокчейн (Sui Randomness), его не может подменить ни игрок, ни казино. Любой результат можно проверить по ссылке на транзакцию.</p>
                 <p className="links">
-                  <a href={`${EXPLORER}/object/${PACKAGE}`} target="_blank" rel="noreferrer">Контракт</a>
-                  <a href={`${EXPLORER}/object/${HOUSE}`} target="_blank" rel="noreferrer">Банк казино</a>
+                  <a href={`${EXPLORER}/object/${LATEST}`} target="_blank" rel="noreferrer">Контракт</a>
+                  <a href={`${EXPLORER}/object/${coin.pool}`} target="_blank" rel="noreferrer">Банк {coin.sym}</a>
                   <a href="https://github.com/RTFGX/sui-casino" target="_blank" rel="noreferrer">Код</a>
                 </p>
               </details>
@@ -564,6 +603,7 @@ export default function App() {
         {navItem('atlas', 'Слоты', ico(I_SLOT), view === 'game' && SLOTS.includes(game))}
         {navItem('coin', 'Игры', ico(I_DICE), view === 'game' && !SLOTS.includes(game))}
         {navItem('partners', 'Партнёрам', ico(I_PART), view === 'partners')}
+        {navItem('bank', 'Банк', ico(I_BANK), view === 'bank')}
       </nav>
       <footer className="foot">Sui Casino · тестовая сеть Sui, без реальных денег</footer>
     </div>
