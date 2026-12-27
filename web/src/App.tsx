@@ -24,6 +24,7 @@ import './slots/slots.css';
 import { Partners } from './Partners';
 import { Bank } from './Bank';
 import { readPool, type PoolState } from './pool';
+import { joinSuiForGas } from './gas';
 import { addBind, readReferrer, readPaused, storedRef } from './referral';
 
 type Game = 'coin' | 'dice' | 'crash' | 'atlas' | 'prism' | 'oracle';
@@ -249,6 +250,7 @@ export default function App() {
       const tx = new Transaction();
       // Fixed: an automatic estimate made on a losing simulation barely covers a win.
       tx.setGasBudget(GAS);
+      joinSuiForGas(tx);
       const bound = withRef(tx);
       const bet = coinWithBalance({ type: coin.type, balance: BigInt(betUnits) });
       const typeArguments = [coin.type];
@@ -284,11 +286,14 @@ export default function App() {
     try {
       if (coin.id === 'usdc') {
         const tx = new Transaction();
-        tx.transferObjects([tx.moveCall({ target: `${coin.type.split('::')[0]}::tusdc::claim`, arguments: [tx.object(USDC_FAUCET)] })], account.address);
+        // One claim is 100 tUSDC, exactly one bonus at the default bet: ten at once leave money to play with.
+        const claims = Array.from({ length: 10 }, () => tx.moveCall({ target: `${coin.type.split('::')[0]}::tusdc::claim`, arguments: [tx.object(USDC_FAUCET)] }));
+        tx.mergeCoins(claims[0], claims.slice(1));
+        tx.transferObjects([claims[0]], account.address);
         const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
         if (res.FailedTransaction) throw new Error(res.FailedTransaction.status.error?.message || 'Транзакция не прошла');
         await client.core.waitForTransaction({ digest: res.Transaction.digest });
-        setFaucet({ state: 'ok', msg: '+100 tUSDC' });
+        setFaucet({ state: 'ok', msg: '+1000 tUSDC' });
         sfx.win(); loadBalance().catch(() => {});
         setTimeout(() => setFaucet({ state: 'idle' }), 4000);
         return;
@@ -320,6 +325,7 @@ export default function App() {
       try {
         const tx = new Transaction();
         tx.setGasBudget(slotGasMist(fn));
+        joinSuiForGas(tx);
         const bound = withRef(tx);
         tx.moveCall({ target: `${LATEST}::${fn}`, typeArguments: [coin.type], arguments: [tx.object(HOUSE), tx.object(coin.pool), tx.object.random(), coinWithBalance({ type: coin.type, balance: cost }), ...(extraU64 !== undefined ? [tx.pure.u64(extraU64)] : [])] });
         const res = await dAppKit.signAndExecuteTransaction({ transaction: tx });
