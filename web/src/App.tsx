@@ -6,6 +6,7 @@ import { bcs } from '@mysten/sui/bcs';
 import { COINS, EXPLORER, HOUSE, LATEST, MIST, USDC_FAUCET, type Coin } from './config';
 import { requestTestSui } from './faucet';
 import { BetBcs, loadFeed, type FeedItem } from './feed';
+import { TEST_WALLETS } from './testWallets';
 import { CoinStage } from './games/Coin';
 import { DiceStage } from './games/Dice';
 import { CrashStage } from './games/Crash';
@@ -556,8 +557,8 @@ export default function App() {
                   <tbody>
                     {feedRows.map((f) => (
                       <tr key={f.id} className={f.player === account?.address ? 'me' : ''}>
-                        <td>{FEED_NAME[f.game]}</td>
-                        <td>{short(f.player)}</td>
+                        <td>{FEED_NAME[f.game]}{TEST_WALLETS.has(f.player) && <> <span className="test-tag narrow">тест</span></>}</td>
+                        <td>{short(f.player)}{TEST_WALLETS.has(f.player) && <> <span className="test-tag">тест</span></>}</td>
                         <td>{fmt(f.bet / f.coin.scale, 3)} {f.coin.sym}</td>
                         <td><a href={`${EXPLORER}/tx/${f.digest}`} target="_blank" rel="noreferrer">{resultText(f)}</a></td>
                         <td className={f.won ? 'win' : 'lose'}>{multText(f)}</td>
