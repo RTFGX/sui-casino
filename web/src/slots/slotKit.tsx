@@ -40,7 +40,7 @@ export function useBet(ctx: SlotCtx) {
 
 /** Gas budget of a slot call. Unused gas is not charged, but the wallet must hold the whole budget on top of the bet.
  *  It must cover the longest bonus round, or a big win would be reverted. */
-export const slotGasMist = (fn: string) => (fn.startsWith('oracle') ? 300_000_000 : 50_000_000);
+export const slotGasMist = (fn: string) => (/^(oracle|honey|fjord|tea)/.test(fn) ? 300_000_000 : fn.startsWith('gelato') ? 100_000_000 : 50_000_000);
 
 /** What the wallet lacks for a bet of `cost` units and a gas budget of `gas` MIST; '' if nothing (or not loaded yet). */
 export function fundsHint(unit: Coin, balance: number | null, gasBalance: number | null, cost: number, gas: number) {

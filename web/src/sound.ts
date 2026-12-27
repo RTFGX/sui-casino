@@ -8,7 +8,7 @@ export function setMuted(m: boolean) {
   try { localStorage.setItem('suicasino:muted', m ? '1' : '0'); } catch { /* ignore */ }
 }
 
-function ac() {
+export function ac() {
   if (muted) return null;
   if (!ctx) {
     try { ctx = new AudioContext(); } catch { return null; }

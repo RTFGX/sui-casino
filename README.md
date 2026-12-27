@@ -13,7 +13,8 @@ House edge is 2% on every game. Each bet is placed and settled in one transactio
 | Object | ID |
 | --- | --- |
 | Package, first version (event types) | `0x3bc2d2f9be4ad2be8cb72e5c31a127d452bbb4756ba95995c10a7361f3ea4820` |
-| Package v11 (current) | `0x9eec5cfc0cbb746c09a44868af65fc74b83b3c51935fdf0a5d51c7b1e78641dc` |
+| Package v12 (current) | `0xd9d1a25c5f0246799b944c4d618eb6585f490d7e01941b1129bd3642d22d2459` |
+| Package v11 (events of the pools) | `0x9eec5cfc0cbb746c09a44868af65fc74b83b3c51935fdf0a5d51c7b1e78641dc` |
 | Pool SUI | `0x89dae6a8fcd24ae07f06fabca327763f2145ecb3c0bf0a3570d1484d16363d58` |
 | Pool tUSDC | `0xb77e35a8f2d15d78332a7dae5772fa86e7cd4bb180265f31815b7003cb36f613` |
 | tUSDC (play money, `testcoin/`) | `0x213894353e30b40affcb2ae6ff13b1ed27f98f966830900f9711fa31b7c7fb44::tusdc::TUSDC` |
@@ -28,6 +29,29 @@ House edge is 2% on every game. Each bet is placed and settled in one transactio
 - `deploy/` – Node scripts used to publish the package and manage it: `pool.mjs` for pools and test bets (commands at the top of the file), `admin.mjs` for House. The `*loop` and `fill.mjs` scripts were written for v10 and earlier. They read the key from `~/.sui/sui_config/sui.keystore`.
 - `tools/faucet.py` – requests testnet SUI through the faucet's v3 proof-of-work API.
 - `.github/workflows/pages.yml` – builds `web/` and publishes it to GitHub Pages on every push to `main`.
+
+## Seven slots (`slot_kit.move` and one module per slot)
+
+| Slot | Mechanic | RTP | RTP of a bought bonus (100x) |
+| --- | --- | --- | --- |
+| `pearl` | 5x3, 10 lines; the diver collects the pearls in free spins | 96.2% | 94.1% |
+| `honey` | 7x7 clusters, tumbles, sticky cell multipliers up to 32x | 95.7% | 95.3% |
+| `fjord` | 6 reels of 2-7 symbols, up to 117,649 ways, growing multiplier | 96.2% | 95.7% |
+| `caravan` | 5x3, 20 lines, hold and win with a 1000x top prize | 96.1% | no buy |
+| `gelato` | 6x5, 8+ anywhere, multipliers up to 100x in free spins | 96.5% | 89.6% |
+| `cats` | 5x3, 20 lines, sticky 2x and 3x wilds | 96.1% | 94.9% |
+| `tea` | 5x4, 1024 ways, gold frames turn into wilds, multiplier ladder | 96.1% | 93.6% |
+
+A round wins at most 5000x. At the largest bet the 10% pool limit already applies at 1000x and lowers the RTP: least in `tea` and `gelato`, most in `honey` (92.3%, bought 86.6%).
+
+All numbers are set in `tools/slots/seven/config.mjs`:
+
+- `node gen.mjs all` writes them to the contracts, the simulator and the site.
+- `./run.sh` measures the RTP over 1 billion rounds per slot (about 15 minutes on 4 cores; the last run is in `results.txt`). Set `edgeBps` from it, never above 100% - RTP, because the affiliate commission is based on it.
+- `node check.mjs` plays the same random draws through the contracts, the simulator and the site and compares every round.
+- `deploy/gas-seven.mjs` measures the gas on testnet. The dearest round seen cost 0.14 SUI (`honey`, bought bonus).
+
+The event `slot_kit::SlotRound` holds every random draw, so anyone can replay a round (`web/src/slots/seven/games.ts`).
 
 ## Safety rules in the contract
 
@@ -52,7 +76,7 @@ Testnet only. Not audited.
 - **Что может админ:** флаг вкладов и общий лимит, адреса казино, абсолютный лимит ставки, снятие остановки, вывод доли протокола. Вывести деньги пула или изменить 30% он не может.
 - **Обновление контракта.** Владелец `UpgradeCap` может выпустить версию с другими правилами. До реальных денег его нужно отдать под мультиподпись с задержкой.
 
-После публикации с нуля: `pool.mjs create`, затем `pool.mjs deposit`. При переходе с v10: `pool.mjs migrate <MIST>` переносит старый банк в пул, `admin.mjs minversion 11` выключает старые версии.
+После публикации с нуля: `pool.mjs create`, затем `pool.mjs deposit`. При переходе с v10: `pool.mjs migrate <MIST>` переносит старый банк в пул, `admin.mjs minversion <VERSION>` выключает старые версии.
 
 ## Партнёрская программа (on-chain)
 

@@ -9,11 +9,13 @@ registerSuiSnapWallet();
 
 export const PACKAGE = '0x3bc2d2f9be4ad2be8cb72e5c31a127d452bbb4756ba95995c10a7361f3ea4820';
 /** Latest upgraded package: new modules (slots) live here; their event types use this id. */
-export const LATEST = '0x9eec5cfc0cbb746c09a44868af65fc74b83b3c51935fdf0a5d51c7b1e78641dc';
+export const LATEST = '0xd9d1a25c5f0246799b944c4d618eb6585f490d7e01941b1129bd3642d22d2459';
 /** Package version in which each slot module (and its event type) first appeared. */
 export const ATLAS_PKG = '0x621fb1fe4078bbd3d9d484dc2a2ca92c397497b8aefd37c99e2eaee7d858344b';
 export const ORACLE_PKG = '0x2ca9ae3fede6e20f9fcee445c918840a720654729f9591c737dc3e56aa2fbc67';
 export const PRISM_PKG = '0x5bff480e0381e59235f3512ef71ff06441e59e03113ade7ea8700710b2d7495d';
+/** slot_kit: the shared event of the seven slots (web/src/slots/seven). */
+export const SLOT_KIT_PKG = '0xd9d1a25c5f0246799b944c4d618eb6585f490d7e01941b1129bd3642d22d2459';
 export const HOUSE = '0xcb79f556c5cdc94a229204a30d6055f8463282295a620434464f8bf1e4ea4a72';
 export const EXPLORER = 'https://suiscan.xyz/testnet';
 export const MIST = 1_000_000_000;

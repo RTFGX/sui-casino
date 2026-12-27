@@ -4,6 +4,7 @@
 // node pool.mjs create <name> <coinType> <epochMs> <lockMs> <minBet> <maxBet>   (admin becomes an operator)
 // node pool.mjs deposit <pool> <amount> | withdraw <pool> <percent> | settle <pool> | claim <pool>
 // node pool.mjs bet <pool> <coin_flip|dice|crash|atlas|prism|oracle|buy> <amount> [choice]
+//      also pearl, honey, fjord, caravan, gelato, cats, tea; <game>_buy buys the bonus (100x, not caravan)
 // node pool.mjs show <pool>
 // Admin: public <pool> <0|1> <cap> | operator <pool> <address> <0|1> | maxbet <pool> <amount> | resume <pool>
 //        fees <pool> <amount> | topup <pool> <amount>
@@ -52,10 +53,12 @@ const cmds = {
   async claim() { lp('claim', [house(), p()]); },
   async bet() {
     const [game, amount, choice = '1'] = a;
-    const target = { atlas: 'star_atlas::spin', prism: 'prism::spin', oracle: 'oracle::spin', buy: 'star_atlas::buy_bonus' }[game] ?? `casino::${game}`;
-    tx.setGasBudget(game === 'oracle' ? 300_000_000 : 50_000_000);
-    const extra = game === 'buy' ? [tx.pure.u64(amount)] : game === 'crash' ? [tx.pure.u64(choice)] : game === 'dice' || game === 'coin_flip' ? [tx.pure.u8(Number(choice))] : [];
-    tx.moveCall({ target: `${L}::${target}`, typeArguments: T, arguments: [house(), p(), tx.object.random(), coin(game === 'buy' ? BigInt(amount) * 100n : amount), ...extra] });
+    const seven = /^(pearl|honey|fjord|caravan|gelato|cats|tea)(_buy)?$/.exec(game);
+    const target = seven ? `${seven[1]}::${seven[2] ? 'buy_bonus' : 'spin'}` : { atlas: 'star_atlas::spin', prism: 'prism::spin', oracle: 'oracle::spin', buy: 'star_atlas::buy_bonus' }[game] ?? `casino::${game}`;
+    tx.setGasBudget(game === 'oracle' || seven ? 300_000_000 : 50_000_000);
+    const buy = game === 'buy' || !!seven?.[2];
+    const extra = buy ? [tx.pure.u64(amount)] : game === 'crash' ? [tx.pure.u64(choice)] : game === 'dice' || game === 'coin_flip' ? [tx.pure.u8(Number(choice))] : [];
+    tx.moveCall({ target: `${L}::${target}`, typeArguments: T, arguments: [house(), p(), tx.object.random(), coin(buy ? BigInt(amount) * 100n : amount), ...extra] });
   },
   async show() {
     const { object } = await client.core.getObject({ objectId: pool.id, include: { json: true } });

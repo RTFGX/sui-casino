@@ -25,7 +25,7 @@ const EBadVersion: u64 = 8;
 /// Version of this package. Bump it on every upgrade. Every published version
 /// stays callable on chain for ever, so all player functions check it against
 /// the minimum stored on House (see `set_min_version`).
-const VERSION: u64 = 11;
+const VERSION: u64 = 12;
 
 // === Game ids (used in events) ===
 const GAME_COIN: u8 = 0;

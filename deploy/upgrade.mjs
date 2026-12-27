@@ -9,7 +9,7 @@ const kp = Ed25519Keypair.fromSecretKey(Buffer.from(ks[0], 'base64').subarray(1)
 const client = new SuiGrpcClient({ network: 'testnet', baseUrl: 'https://fullnode.testnet.sui.io:443' });
 const { modules, dependencies, digest } = JSON.parse(fs.readFileSync('bytecode.json'));
 const latest = ids.latest || ids.package;
-const tx = new Transaction(); tx.setGasBudget(1_500_000_000);
+const tx = new Transaction(); tx.setGasBudget(3_000_000_000);
 const ticket = tx.moveCall({ target: '0x2::package::authorize_upgrade', arguments: [tx.object(ids.upgradeCap), tx.pure.u8(UpgradePolicy.COMPATIBLE), tx.pure.vector('u8', digest)] });
 const receipt = tx.upgrade({ modules, dependencies, package: latest, ticket });
 tx.moveCall({ target: '0x2::package::commit_upgrade', arguments: [tx.object(ids.upgradeCap), receipt] });

@@ -1,0 +1,52 @@
+caravan  RTP 96.078% +-0.101 | win<=1000x: 95.87%, <=2000x: 96.08% | bonus part 42.89% 1 in 75 avg 32.2x | hit 0.306, >=price 0.134 | sd 8.2x | max 1279x, capped 0 | cells max 147, free max 25
+caravan  RTP 96.100% +-0.101 | win<=1000x: 95.90%, <=2000x: 96.10% | bonus part 42.85% 1 in 75 avg 32.2x | hit 0.306, >=price 0.134 | sd 8.2x | max 1381x, capped 0 | cells max 148, free max 26
+caravan  RTP 96.131% +-0.102 | win<=1000x: 95.92%, <=2000x: 96.13% | bonus part 42.88% 1 in 75 avg 32.2x | hit 0.306, >=price 0.134 | sd 8.2x | max 1332x, capped 0 | cells max 150, free max 26
+caravan  RTP 96.177% +-0.102 | win<=1000x: 95.97%, <=2000x: 96.18% | bonus part 42.95% 1 in 75 avg 32.2x | hit 0.306, >=price 0.134 | sd 8.2x | max 1345x, capped 0 | cells max 150, free max 26
+cats     BUY RTP 94.771% +-0.088 | win<=1000x: 93.75%, <=2000x: 94.74% | bonus part 0.00% 1 in 1 avg 0.0x | hit 0.998, >=price 0.263 | sd 158.4x | max 5000x, capped 1 | cells max 152, free max 27
+cats     BUY RTP 94.864% +-0.088 | win<=1000x: 93.84%, <=2000x: 94.83% | bonus part 0.00% 1 in 1 avg 0.0x | hit 0.998, >=price 0.263 | sd 158.6x | max 4176x, capped 0 | cells max 151, free max 27
+cats     BUY RTP 94.877% +-0.088 | win<=1000x: 93.85%, <=2000x: 94.84% | bonus part 0.00% 1 in 1 avg 0.0x | hit 0.998, >=price 0.263 | sd 158.7x | max 4313x, capped 0 | cells max 151, free max 27
+cats     BUY RTP 94.907% +-0.088 | win<=1000x: 93.87%, <=2000x: 94.87% | bonus part 0.00% 1 in 1 avg 0.0x | hit 0.998, >=price 0.263 | sd 158.8x | max 5000x, capped 1 | cells max 152, free max 27
+cats     RTP 96.001% +-0.165 | win<=1000x: 95.50%, <=2000x: 95.99% | bonus part 46.73% 1 in 202 avg 94.6x | hit 0.297, >=price 0.108 | sd 13.3x | max 5000x, capped 1 | cells max 156, free max 27
+cats     RTP 96.042% +-0.165 | win<=1000x: 95.53%, <=2000x: 96.03% | bonus part 46.78% 1 in 202 avg 94.6x | hit 0.297, >=price 0.108 | sd 13.3x | max 3242x, capped 0 | cells max 155, free max 27
+cats     RTP 96.144% +-0.165 | win<=1000x: 95.63%, <=2000x: 96.13% | bonus part 46.87% 1 in 202 avg 94.7x | hit 0.297, >=price 0.108 | sd 13.3x | max 3444x, capped 0 | cells max 155, free max 27
+cats     RTP 96.162% +-0.165 | win<=1000x: 95.64%, <=2000x: 96.14% | bonus part 46.91% 1 in 202 avg 94.9x | hit 0.297, >=price 0.108 | sd 13.3x | max 3656x, capped 0 | cells max 156, free max 27
+fjord    BUY RTP 95.682% +-0.060 | win<=1000x: 95.45%, <=2000x: 95.66% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.315 | sd 108.2x | max 5000x, capped 6 | cells max 1547, free max 30
+fjord    BUY RTP 95.719% +-0.060 | win<=1000x: 95.48%, <=2000x: 95.70% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.315 | sd 108.2x | max 5000x, capped 4 | cells max 1624, free max 30
+fjord    BUY RTP 95.725% +-0.060 | win<=1000x: 95.49%, <=2000x: 95.71% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.315 | sd 108.4x | max 5000x, capped 8 | cells max 1547, free max 30
+fjord    BUY RTP 95.761% +-0.060 | win<=1000x: 95.53%, <=2000x: 95.74% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.315 | sd 108.4x | max 5000x, capped 7 | cells max 1558, free max 30
+fjord    RTP 96.117% +-0.120 | win<=1000x: 96.02%, <=2000x: 96.11% | bonus part 45.67% 1 in 163 avg 74.3x | hit 0.544, >=price 0.138 | sd 9.6x | max 5000x, capped 1 | cells max 1581, free max 30
+fjord    RTP 96.180% +-0.119 | win<=1000x: 96.09%, <=2000x: 96.17% | bonus part 45.74% 1 in 163 avg 74.4x | hit 0.544, >=price 0.138 | sd 9.6x | max 5000x, capped 1 | cells max 1551, free max 30
+fjord    RTP 96.205% +-0.120 | win<=1000x: 96.11%, <=2000x: 96.20% | bonus part 45.77% 1 in 162 avg 74.3x | hit 0.544, >=price 0.138 | sd 9.7x | max 4961x, capped 0 | cells max 1574, free max 30
+fjord    RTP 96.336% +-0.120 | win<=1000x: 96.23%, <=2000x: 96.32% | bonus part 45.88% 1 in 162 avg 74.5x | hit 0.544, >=price 0.138 | sd 9.7x | max 5000x, capped 2 | cells max 1579, free max 30
+gelato   BUY RTP 89.580% +-0.050 | win<=1000x: 89.54%, <=2000x: 89.58% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.299 | sd 90.9x | max 3056x, capped 0 | cells max 1282, free max 30
+gelato   BUY RTP 89.639% +-0.050 | win<=1000x: 89.60%, <=2000x: 89.64% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.299 | sd 91.0x | max 2901x, capped 0 | cells max 1297, free max 30
+gelato   BUY RTP 89.657% +-0.050 | win<=1000x: 89.61%, <=2000x: 89.66% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.299 | sd 91.0x | max 3559x, capped 0 | cells max 1277, free max 30
+gelato   BUY RTP 89.658% +-0.050 | win<=1000x: 89.61%, <=2000x: 89.66% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.299 | sd 91.1x | max 2892x, capped 0 | cells max 1266, free max 30
+gelato   RTP 96.465% +-0.109 | win<=1000x: 96.45%, <=2000x: 96.46% | bonus part 43.77% 1 in 171 avg 74.6x | hit 0.501, >=price 0.190 | sd 8.8x | max 2408x, capped 0 | cells max 1286, free max 30
+gelato   RTP 96.468% +-0.109 | win<=1000x: 96.45%, <=2000x: 96.47% | bonus part 43.80% 1 in 171 avg 74.8x | hit 0.501, >=price 0.190 | sd 8.8x | max 2281x, capped 0 | cells max 1263, free max 30
+gelato   RTP 96.471% +-0.110 | win<=1000x: 96.45%, <=2000x: 96.47% | bonus part 43.79% 1 in 171 avg 74.7x | hit 0.501, >=price 0.190 | sd 8.8x | max 3168x, capped 0 | cells max 1211, free max 30
+gelato   RTP 96.536% +-0.110 | win<=1000x: 96.52%, <=2000x: 96.54% | bonus part 43.86% 1 in 171 avg 74.8x | hit 0.501, >=price 0.190 | sd 8.8x | max 2239x, capped 0 | cells max 1209, free max 30
+honey    BUY RTP 95.161% +-0.131 | win<=1000x: 86.62%, <=2000x: 92.34% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.208 | sd 236.0x | max 5000x, capped 2460 | cells max 1864, free max 30
+honey    BUY RTP 95.184% +-0.131 | win<=1000x: 86.64%, <=2000x: 92.36% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.208 | sd 236.0x | max 5000x, capped 2467 | cells max 1851, free max 30
+honey    BUY RTP 95.423% +-0.132 | win<=1000x: 86.75%, <=2000x: 92.52% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.208 | sd 237.5x | max 5000x, capped 2610 | cells max 1894, free max 30
+honey    BUY RTP 95.428% +-0.132 | win<=1000x: 86.76%, <=2000x: 92.56% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.208 | sd 237.2x | max 5000x, capped 2570 | cells max 1899, free max 30
+honey    RTP 95.556% +-0.196 | win<=1000x: 92.34%, <=2000x: 94.48% | bonus part 40.71% 1 in 157 avg 64.0x | hit 0.570, >=price 0.153 | sd 15.8x | max 5000x, capped 216 | cells max 1915, free max 30
+honey    RTP 95.558% +-0.197 | win<=1000x: 92.25%, <=2000x: 94.43% | bonus part 40.66% 1 in 157 avg 64.0x | hit 0.570, >=price 0.153 | sd 15.9x | max 5000x, capped 209 | cells max 1887, free max 30
+honey    RTP 95.689% +-0.198 | win<=1000x: 92.37%, <=2000x: 94.55% | bonus part 40.80% 1 in 157 avg 64.2x | hit 0.570, >=price 0.153 | sd 16.0x | max 5000x, capped 227 | cells max 1893, free max 30
+honey    RTP 95.796% +-0.198 | win<=1000x: 92.45%, <=2000x: 94.65% | bonus part 40.91% 1 in 157 avg 64.4x | hit 0.570, >=price 0.153 | sd 16.0x | max 5000x, capped 202 | cells max 1905, free max 30
+pearl    BUY RTP 94.025% +-0.088 | win<=1000x: 92.57%, <=2000x: 93.58% | bonus part 0.00% 1 in 1 avg 0.0x | hit 0.986, >=price 0.250 | sd 158.2x | max 5000x, capped 87 | cells max 363, free max 42
+pearl    BUY RTP 94.130% +-0.088 | win<=1000x: 92.68%, <=2000x: 93.69% | bonus part 0.00% 1 in 1 avg 0.0x | hit 0.986, >=price 0.251 | sd 158.2x | max 5000x, capped 91 | cells max 365, free max 42
+pearl    BUY RTP 94.159% +-0.088 | win<=1000x: 92.71%, <=2000x: 93.72% | bonus part 0.00% 1 in 1 avg 0.0x | hit 0.986, >=price 0.251 | sd 158.2x | max 5000x, capped 80 | cells max 361, free max 42
+pearl    BUY RTP 94.210% +-0.088 | win<=1000x: 92.74%, <=2000x: 93.76% | bonus part 0.00% 1 in 1 avg 0.0x | hit 0.986, >=price 0.251 | sd 158.6x | max 5000x, capped 81 | cells max 360, free max 42
+pearl    RTP 96.095% +-0.161 | win<=1000x: 95.40%, <=2000x: 95.88% | bonus part 50.56% 1 in 140 avg 71.0x | hit 0.153, >=price 0.153 | sd 13.0x | max 5000x, capped 4 | cells max 403, free max 50
+pearl    RTP 96.186% +-0.161 | win<=1000x: 95.50%, <=2000x: 95.98% | bonus part 50.66% 1 in 141 avg 71.3x | hit 0.153, >=price 0.153 | sd 13.0x | max 5000x, capped 8 | cells max 406, free max 50
+pearl    RTP 96.288% +-0.162 | win<=1000x: 95.61%, <=2000x: 96.08% | bonus part 50.78% 1 in 140 avg 71.2x | hit 0.153, >=price 0.153 | sd 13.1x | max 5000x, capped 9 | cells max 404, free max 50
+pearl    RTP 96.365% +-0.162 | win<=1000x: 95.66%, <=2000x: 96.15% | bonus part 50.84% 1 in 140 avg 71.3x | hit 0.153, >=price 0.153 | sd 13.1x | max 5000x, capped 5 | cells max 399, free max 50
+tea      BUY RTP 93.571% +-0.037 | win<=1000x: 93.57%, <=2000x: 93.57% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.366 | sd 66.4x | max 2638x, capped 0 | cells max 1440, free max 30
+tea      BUY RTP 93.576% +-0.037 | win<=1000x: 93.58%, <=2000x: 93.58% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.366 | sd 66.4x | max 1697x, capped 0 | cells max 1471, free max 30
+tea      BUY RTP 93.589% +-0.037 | win<=1000x: 93.59%, <=2000x: 93.59% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.366 | sd 66.4x | max 1763x, capped 0 | cells max 1419, free max 30
+tea      BUY RTP 93.616% +-0.037 | win<=1000x: 93.62%, <=2000x: 93.62% | bonus part 0.00% 1 in 1 avg 0.0x | hit 1.000, >=price 0.367 | sd 66.4x | max 1774x, capped 0 | cells max 1427, free max 30
+tea      RTP 95.987% +-0.084 | win<=1000x: 95.99%, <=2000x: 95.99% | bonus part 36.07% 1 in 178 avg 64.0x | hit 0.543, >=price 0.133 | sd 6.8x | max 1115x, capped 0 | cells max 1406, free max 30
+tea      RTP 96.020% +-0.084 | win<=1000x: 96.02%, <=2000x: 96.02% | bonus part 36.11% 1 in 177 avg 64.0x | hit 0.543, >=price 0.134 | sd 6.8x | max 1339x, capped 0 | cells max 1474, free max 30
+tea      RTP 96.090% +-0.084 | win<=1000x: 96.09%, <=2000x: 96.09% | bonus part 36.16% 1 in 177 avg 64.0x | hit 0.543, >=price 0.134 | sd 6.8x | max 1132x, capped 0 | cells max 1352, free max 30
+tea      RTP 96.107% +-0.084 | win<=1000x: 96.11%, <=2000x: 96.11% | bonus part 36.16% 1 in 177 avg 64.1x | hit 0.543, >=price 0.134 | sd 6.8x | max 1306x, capped 0 | cells max 1385, free max 30
